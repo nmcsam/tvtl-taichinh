@@ -73,6 +73,10 @@ export function balanceAfter(ym) {
   const a = actual(monthsBetween(`${y}-01`, ym));
   return openingOf(y) + a.thu - a.chi;
 }
+// tồn quỹ đầu tháng ym (= tồn cuối tháng trước; tháng 1 lấy số dư đầu năm trong Cài đặt)
+export function openBefore(ym) {
+  return ym.endsWith("-01") ? openingOf(Number(ym.slice(0, 4))) : balanceAfter(addMonths(ym, -1));
+}
 
 // ---- bảng biến động ----
 export function variance(period) {
@@ -120,7 +124,11 @@ export function variance(period) {
   balRow.flagCur = bal.cur < 0 ? "neg" : (bal.prev > 0 && bal.cur < bal.prev * (1 - th / 100)) ? "neg" : null;
   balRow.flagLk = bal.lkAct < 0 ? "neg" : null;
   rows.push(balRow);
-  return { rows, cur, prev, curPlan, lkA, lkP, thu: thuRow, chi: chiRow, bal: balRow, period, hasPlan: curPlan.has || lkP.has };
+  // tồn quỹ (1.9.2): không cộng vào thu; đầu kỳ = cuối kỳ trước, cuối kỳ = đầu kỳ + thu − chi
+  const first = period.months[0], o0 = openBefore(first), oPrev = openBefore(addMonths(first, -L)), c0 = balanceAfter(last), oY = openingOf(Number(y));
+  const openRow = { kind: "fund", id: "_open", name: "Tồn quỹ đầu kỳ (kỳ trước chuyển sang)", prev: oPrev, cur: o0, next: c0, lkPlan: oY, lkAct: oY, dPct: null, lkPct: null, noPct: true };
+  const closeRow = { kind: "fund", id: "_close", name: "Tồn quỹ cuối kỳ (đầu kỳ + ① − ②)", prev: o0, cur: c0, next: c0 + nextPlan.thu - nextPlan.chi, lkPlan: oY + lkP.thu - lkP.chi, lkAct: c0, dPct: null, lkPct: null, noPct: true };
+  return { rows, cur, prev, curPlan, lkA, lkP, thu: thuRow, chi: chiRow, bal: balRow, open: openRow, close: closeRow, period, hasPlan: curPlan.has || lkP.has };
 }
 
 function flag(cur, base, p, isIncome, th, minDiff, planCur) {

@@ -306,7 +306,7 @@ table.tree .drag { display: inline-block; width: 1.1em; margin-right: 4px; color
 table.tree tr.dragging td { background: var(--accent-soft) !important; }
 /* Ngân sách: thêm / bỏ dòng (1.9.1) */
 table.tree td.nm.has-del { padding-right: var(--rh); }
-table.tree .row-del { position: absolute; right: 3px; top: 3px; width: calc(var(--rh) - 6px); height: calc(var(--rh) - 6px); padding: 0; border: 1px solid transparent; border-radius: var(--r); background: none; color: #b5a688; font: inherit; line-height: 1; cursor: pointer; }
+table.tree .row-del { position: absolute; right: 3px; top: 3px; width: calc(var(--rh) - 6px); height: calc(var(--rh) - 6px); padding: 0; border: 1px solid transparent; border-radius: var(--r); background: none; color: #b5a688; font: inherit; font-weight: 400; line-height: 1; cursor: pointer; }
 table.tree .row-del:hover, table.tree .row-del:focus-visible { border-color: var(--line); color: var(--neg); background: #fff; }
 table.tree tr.r-add td { height: var(--rh); }
 table.tree .add-row { height: calc(var(--rh) - 6px); padding: 0 8px; margin-left: -8px; border: 1px dashed transparent; border-radius: var(--r); background: none; color: var(--accent); font: inherit; cursor: pointer; }

@@ -1,5 +1,5 @@
 import { state, subscribe, initStore, api, can, ROLES } from "./store.js";
-import { actual, plan, planIncomes, variance, alerts, periodOf, balanceAfter, yearSeries, bumpCache, catName, openingOf } from "./analysis.js";
+import { actual, plan, planIncomes, openBefore, variance, alerts, periodOf, balanceAfter, yearSeries, bumpCache, catName, openingOf } from "./analysis.js";
 import { readExcel, readPdf, rowsToItems, classify, autoMap, FIELD_LABELS } from "./importer.js";
 import { buildReport } from "./report.js";
 import { exportReportXlsx } from "./report-xlsx.js";
@@ -457,6 +457,7 @@ PAGES["bien-dong"] = {
     const cell = (v, fl, bold) => `<td class="num ${fl === "neg" ? "hl-neg" : fl === "pos" ? "hl-pos" : ""}">${bold ? `<b>${v}</b>` : v}</td>`;
     const vals = (r, tot) => {
       const n = v => v < 0 ? `<span class="neg">${signed(v)}</span>` : r.kind === "bal" ? signed(v) : money(v);
+      if (r.noPct) return `${cell(n(r.prev), null, true)}${cell(n(r.cur), null, true)}${cell("")}${cell(n(r.next), null, true)}${cell(n(r.lkPlan), null, true)}${cell(n(r.lkAct), null, true)}${cell("")}`;
       return `${cell(n(r.prev))}${cell(n(r.cur), null, true)}${cell(pctStr(r.dPct), r.flagCur)}${cell(n(r.next))}${cell(n(r.lkPlan))}${cell(n(r.lkAct))}${cell(r.lkPct === null ? "—" : pctStr(r.lkPct), r.flagLk)}`;
     };
     const table = htmlTable(varianceTree(V), ["Mục", `${u} trước`, `${u} này`, "±%", `${u} sau (KH)`, "Lũy kế KH", "Lũy kế TT", "±% LK"], vals,
@@ -494,7 +495,14 @@ function varianceTree(V) {
     else if (r.id === "_chi") chiTotal = r;
     else if (r.kind === "bal") bal = r;
   }
-  return makeRows({ thuItems, thuTotal, groups, chiTotal, bal });
+  return withFund(makeRows({ thuItems, thuTotal, groups, chiTotal, bal }), V.open, V.close);
+}
+// 2 dòng tồn quỹ dưới "Cân đối" (1.9.2): kẻ đôi ngăn cách, dòng cuối là dòng chốt
+function withFund(rows, open, close, labels = {}) {
+  rows.forEach(r => { r.final = false; });
+  rows.push({ t: "total", d: 0, label: labels.open || open.name, row: open, code: "S", double: true, fund: true });
+  rows.push({ t: "total", d: 0, label: labels.close || close.name, row: close, code: "S", final: true, fund: true });
+  return rows;
 }
 // kéo thả: lưu thứ tự mới của các mục trong một nhóm
 async function reorderCats(grp, ids) {
@@ -537,7 +545,10 @@ PAGES["ngan-sach"] = {
     const tt = (k, src) => k === "thu" ? src.thu : k === "chi" ? src.chi : k === "bal" ? src.thu - src.chi : (groups.find(x => x.g.id === k)?.items || []).reduce((x, c) => x + (src.cat[c.id] || 0), 0);
     const sv = v => v < 0 ? `<span class="neg">${signed(v)}</span>` : money(v);
     const inp = r => `<td class="num inp"><input class="input right" inputmode="numeric" data-b="${r.key}" data-k="${r.kind}" ${r.g ? `data-g="${r.g}"` : ""} value="${r.v ? money(r.v) : ""}" aria-label="Kế hoạch ${esc(r.name)}" ${ed ? "" : "disabled"}></td>`;
+    const o0 = openBefore(ui.ym);
     const vals = r => {
+      if (r.fund === "open") return `<td class="num"><b>${sv(o0)}</b></td><td class="num"><b>${sv(o0)}</b></td><td class="num"></td>`;
+      if (r.fund === "close") return `<td class="num" data-sum="close" data-open="${o0}"><b>${sv(o0 + sumKH.bal)}</b></td><td class="num"><b>${sv(balanceAfter(ui.ym))}</b></td><td class="num"></td>`;
       if (r.key) {
         const isInc = r.kind === "inc";
         return inp(r) + `<td class="num">${money(isInc ? a.inc[r.key] || 0 : a.cat[r.key] || 0)}</td><td class="num">${money(isInc ? (p3.inc[r.key] || 0) / 3 : (p3.cat[r.key] || 0) / 3)}</td>`;
@@ -550,10 +561,11 @@ PAGES["ngan-sach"] = {
       <div class="card">
         <div class="card-head"><h2>${monthLabel(ui.ym)}</h2><span class="muted small">${ed ? `<span class="save-state" id="b-state">${state.budgets[ui.ym] ? "Đã lưu" : "Tự động lưu khi gõ"}</span> · ` : ""}Đơn vị: đồng</span></div>
         ${tools}
-        <div class="table-wrap">${htmlTable(makeRows({
+        <div class="table-wrap">${htmlTable(withFund(makeRows({
           thuItems: incList.map(c => ({ id: c.id, name: lbl(c), row: { key: c.id, kind: "inc", v: bi[c.id], name: c.name } })), thuTotal: { sum: "thu" },
           groups: groups.map(({ g, items }) => ({ id: g.id, name: g.name + (on(g) ? "" : " (đã ẩn)"), items: items.map(c => ({ id: c.id, name: lbl(c, g), row: { key: c.id, kind: "cat", g: g.id, v: bc[c.id], name: c.name } })), total: { sum: g.id } })),
           chiTotal: { sum: "chi" }, bal: { sum: "bal" }, balLabel: "Dự kiến cân đối (① − ②)", addRows: edCat }),
+          { fund: "open" }, { fund: "close" }, { open: "Tồn quỹ đầu tháng (tháng trước chuyển sang)", close: "Tồn quỹ cuối tháng (đầu tháng + ① − ②)" }),
           ["Mục", "Kế hoạch tháng", "Thực tế tháng này", "TB 3 tháng trước"], vals, { drag: edCat, del: edCat })}</div></div>`);
   },
   bind(root) {
@@ -565,7 +577,7 @@ PAGES["ngan-sach"] = {
       const sum = sel => $$(sel, root).reduce((x, e) => x + vnd(e.value), 0);
       const thu = sum('[data-k="inc"]'), chi = sum('[data-k="cat"]');
       $$("[data-sum]", root).forEach(td => {
-        const k = td.dataset.sum, x = k === "thu" ? thu : k === "chi" ? chi : k === "bal" ? thu - chi : sum(`[data-g="${k}"]`);
+        const k = td.dataset.sum, x = k === "thu" ? thu : k === "chi" ? chi : k === "bal" ? thu - chi : k === "close" ? Number(td.dataset.open) + thu - chi : sum(`[data-g="${k}"]`);
         td.innerHTML = `<b>${fmt(x)}</b>`;
       });
     };
@@ -672,14 +684,41 @@ PAGES["ngan-sach"] = {
       toast(`Đã bỏ dòng "${c.name}"`);
       render(true);
     });
+    // bỏ cả nhóm (1.9.2): ẩn nhóm như "Ẩn nhóm" ở Cài đặt, bỏ số KH các mục của nhóm từ tháng này trở đi
+    $$("[data-gdel]", root).forEach(btn => btn.onclick = () => {
+      const gid = btn.dataset.gdel, g = s.groups.find(x => x.id === gid); if (!g) return;
+      save();
+      const ids = s.cats.filter(c => c.g === gid).map(c => c.id);
+      const a0 = actual([ym]), act = ids.reduce((x, k) => x + (a0.cat[k] || 0), 0);
+      const months = Object.keys(state.budgets).filter(m => m >= ym && ids.some(k => Number((state.budgets[m].cats || {})[k]))).sort();
+      const wasOn = g.active !== false;
+      const msg = [`Bỏ cả nhóm ${circLetter(gid)} ${g.name} (${ids.length} mục)?`, "", ...[
+        wasOn ? "• Nhóm được ẩn, không xoá: nhóm và các mục trong nhóm không còn hiện ở Ngân sách, Lập phiếu và tự gán sao kê." : "• Nhóm này đã ẩn từ trước.",
+        "• Giao dịch cũ của các mục vẫn giữ; số liệu các tháng trước không đổi.",
+        act ? `• Lưu ý: ${monthLabel(ym)} nhóm này đã có ${money(act)} đ thực tế — vẫn tính trong Biến động và Báo cáo.` : "",
+        months.length ? `• Bỏ số kế hoạch của cả nhóm từ ${monthLabel(ym)} trở đi (${months.length} tháng).` : "",
+        "• Muốn dùng lại: bấm \"＋ Thêm nhóm\" và gõ đúng tên nhóm này, hoặc vào Cài đặt › Danh mục."].filter(Boolean)].join("\n");
+      if (!confirm(msg)) return;
+      if (months.length) {
+        const map = {};
+        months.forEach(m => { const o = state.budgets[m], cats = { ...(o.cats || {}) }; ids.forEach(k => delete cats[k]); map[m] = { ...o, cats }; });
+        putBudgets(map).catch(warnErr("ngân sách"));
+      }
+      if (wasOn) putSettings({ groups: s.groups.map(x => x.id === gid ? { ...x, active: false } : x) }).catch(warnErr("danh mục"));
+      toast(`Đã bỏ nhóm ${circLetter(gid)} ${g.name}`);
+      render(true);
+    });
     $("#b-gadd", root) && ($("#b-gadd", root).onclick = () => {
       const name = (prompt("Tên nhóm (đầu mục chính) mới:") || "").trim(); if (!name) return;
       save();
       const groups = s.groups.map(g => ({ ...g })), used = new Set(groups.map(g => g.id));
-      let id = "A"; while (used.has(id)) id = String.fromCharCode(id.charCodeAt(0) + 1);
-      groups.push({ id, name, active: true });
+      const same = groups.find(g => norm(g.name) === norm(name));
+      if (same && same.active !== false) return toast(`Đã có nhóm ${circLetter(same.id)} ${same.name}`);
+      let id;
+      if (same) { same.active = true; id = same.id; }
+      else { id = "A"; while (used.has(id)) id = String.fromCharCode(id.charCodeAt(0) + 1); groups.push({ id, name, active: true }); }
       putSettings({ groups }).catch(warnErr("danh mục"));
-      toast(`Đã thêm nhóm ${circLetter(id)} ${name} — bấm "＋ Thêm mục vào ${circLetter(id)}" để thêm dòng`);
+      toast(same ? `Đã hiện lại nhóm ${circLetter(id)} ${same.name}` : `Đã thêm nhóm ${circLetter(id)} ${name} — bấm "＋ Thêm mục vào ${circLetter(id)}" để thêm dòng`);
       render(true);
       const nb = $(`[data-add="${id}"]`); if (nb) nb.scrollIntoView({ block: "center" });
     });
@@ -918,7 +957,7 @@ async function exportScreen(period) {
         const x = r.row, v = [x.prev, x.cur, pctV(x.dPct), x.next, x.lkPlan, x.lkAct, pctV(x.lkPct)];
         v.forEach((val, i) => {
           const c = row.getCell(V0 + i);
-          c.value = val === null ? (i === 2 ? "mới" : "—") : val;
+          c.value = x.noPct && (i === 2 || i === 6) ? "" : val === null ? (i === 2 ? "mới" : "—") : val;
           c.numFmt = i === 2 || i === 6 ? "0%" : "#,##0";
           c.alignment = { horizontal: "right", vertical: "middle" };
           const fl = i === 2 ? x.flagCur : i === 6 ? x.flagLk : null;
@@ -969,7 +1008,7 @@ async function importCats(file) {
       const code = codeCol >= 0 ? String(r[codeCol] ?? "").trim() : "";
       if (!txt) continue;
       const n0 = norm(txt);
-      if (code === "S" || /^tong\b|^can doi|^du kien/.test(n0)) continue;
+      if (code === "S" || /^tong\b|^can doi|^du kien|^ton quy/.test(n0)) continue;
       if (code === "G:THU" || n0 === "thu") { sec = { kind: "thu" }; continue; }
       if (code === "H:CHI" || n0 === "chi" || code === "X" || n0.startsWith("tong hop")) { sec = code === "X" || n0.startsWith("tong hop") ? { kind: "X" } : null; continue; }
       const m = txt.match(CIRC_RE);

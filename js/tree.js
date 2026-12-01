@@ -25,7 +25,7 @@ export function makeRows({ thuItems, thuTotal, groups, chiTotal, bal, balLabel, 
   out.push({ t: "total", d: 0, label: `Tổng thu ${N1}`, row: thuTotal, code: "S" });
   out.push({ t: "head", d: 0, label: `Chi ${N2}`, code: "H:CHI", double: true });
   for (const g of groups) {
-    out.push({ t: "head", d: 1, label: `${circLetter(g.id)}. ${g.name}`, code: "G:" + g.id });
+    out.push({ t: "head", d: 1, label: `${circLetter(g.id)}. ${g.name}`, code: "G:" + g.id, gid: g.id });
     g.items.forEach(it => out.push({ t: "item", d: 2, label: it.name, row: it.row, id: it.id, grp: g.id }));
     if (addRows) out.push({ t: "add", d: 2, label: `Thêm mục vào ${circLetter(g.id)}`, add: g.id });
     out.push({ t: "total", d: 1, label: `Tổng ${circLetter(g.id)}`, row: g.total, code: "S" });
@@ -51,7 +51,8 @@ export function htmlTable(rows, heads, vals, { attrs = () => "", drag = false, d
       return;
     }
     const handle = drag && r.t === "item" ? `<span class="drag" title="Kéo để đổi thứ tự" aria-label="Kéo để đổi thứ tự">⋮⋮</span>` : "";
-    const x = del && r.t === "item" ? `<button class="row-del" data-del="${esc(r.grp)}:${esc(r.id)}" title="Bỏ dòng này (ẩn mục)" aria-label="Bỏ dòng ${esc(r.label)}">✕</button>` : "";
+    const x = del && r.t === "item" ? `<button class="row-del" data-del="${esc(r.grp)}:${esc(r.id)}" title="Bỏ dòng này (ẩn mục)" aria-label="Bỏ dòng ${esc(r.label)}">✕</button>`
+      : del && r.t === "head" && r.gid ? `<button class="row-del" data-gdel="${esc(r.gid)}" title="Bỏ cả nhóm này (ẩn nhóm)" aria-label="Bỏ nhóm ${esc(r.label)}">✕</button>` : "";
     tds += `<td colspan="${GUT - r.d + 1}" class="nm${r.d >= 1 ? " gl" : ""}${x ? " has-del" : ""}">${handle}${esc(r.label)}${x}</td>`;
     tds += r.row !== undefined ? vals(r.row, r) : '<td class="num"></td>'.repeat(n);
     h += `<tr class="${cls}" ${r.grp ? `data-grp="${r.grp}" data-id="${r.id}"` : ""} ${attrs(r)}>${tds}</tr>`;
