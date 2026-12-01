@@ -23,13 +23,12 @@ const svg = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidde
 const NAV = [
   { id: "tong-quan", label: "Tổng quan", icon: "home" },
   { id: "giao-dich", label: "Giao dịch", icon: "list" },
-  { id: "nhap-lieu", label: "Nhập liệu", icon: "upload" },
   { id: "bien-dong", label: "Biến động", icon: "chart" },
   { id: "ngan-sach", label: "Ngân sách", icon: "wallet" },
   { id: "bao-cao", label: "Báo cáo", icon: "file" },
   { id: "cai-dat", label: "Cài đặt", icon: "gear" },
 ];
-const BOTTOM = ["tong-quan", "giao-dich", "nhap-lieu", "bien-dong", "khac"];
+const BOTTOM = ["tong-quan", "giao-dich", "bien-dong", "bao-cao", "khac"];
 
 const ui = { ym: ymOf(todayStr()), pkind: "thang", f: { type: "", cat: "", status: "", q: "" }, sel: new Set(), imp: null, charts: [], mobile: matchMedia("(max-width: 820px)").matches };
 const role = () => state.me?.role || "xem";
@@ -55,12 +54,12 @@ const route = () => (location.hash.replace(/^#\/?/, "") || "tong-quan").split("?
 function livePage() { return ["tong-quan", "giao-dich", "bien-dong", "khac"].includes(route()) && !$(".modal-bg"); }
 
 // ---------- khung ----------
-function shell(title, tools, body) {
+function shell(title, tools, body, actions = "") {
   const r = route();
   const navHtml = NAV.map(n => `<a class="nav-item ${r === n.id ? "active" : ""}" href="#/${n.id}">${svg(n.icon)}<span>${n.label}</span></a>`).join("");
   const bottom = BOTTOM.map(id => {
     const n = id === "khac" ? { id, label: "Khác", icon: "more" } : NAV.find(x => x.id === id);
-    const act = r === id || (id === "khac" && ["ngan-sach", "bao-cao", "cai-dat", "khac"].includes(r));
+    const act = r === id || (id === "khac" && ["ngan-sach", "cai-dat", "khac"].includes(r));
     return `<a class="nav-item ${act ? "active" : ""}" href="#/${n.id}">${svg(n.icon)}<span>${n.label}</span></a>`;
   }).join("");
   return `<div class="shell">
@@ -68,7 +67,7 @@ function shell(title, tools, body) {
       ${navHtml}<div class="spacer"></div><div class="who">${esc(state.me?.name || "")}<br>${esc(ROLES[role()] || "")}</div></nav>
     <main class="main">
       ${state.mode === "local" ? `<div class="demo-banner">Chế độ dùng thử: dữ liệu chỉ lưu trên trình duyệt của máy này. Cấu hình Firebase để dùng chung nhiều người (xem HUONG-DAN).</div>` : ""}
-      <div class="topbar"><h1>${title}</h1>${tools || ""}</div>
+      <div class="topbar"><h1>${title}</h1>${tools || ""}<span class="tb-spacer"></span>${actions ? `<div class="tb-actions">${actions}</div>` : ""}</div>
       ${body}
     </main>
     <nav class="bottom-nav">${bottom}</nav></div>`;
@@ -92,7 +91,7 @@ function render(live = false) {
   if (!state.me || state.me.role === "cho") return;
   ui.charts.forEach(c => c.destroy()); ui.charts = [];
   const r = route();
-  const page = PAGES[r] || PAGES["tong-quan"];
+  const page = PAGES[r === "nhap-lieu" ? "giao-dich" : r] || PAGES["tong-quan"];
   const y = live ? scrollY : 0;
   const keepFocus = live && document.activeElement && document.activeElement.id;
   $("#app").innerHTML = page.html();
@@ -185,15 +184,16 @@ PAGES["giao-dich"] = {
     const catOpts = `<option value="">Tất cả mục</option><optgroup label="Thu">${s.incomeCats.map(c => `<option value="${c.id}" ${ui.f.cat === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>` +
       s.groups.map(g => `<optgroup label="${g.id}. ${esc(g.name)}">${s.cats.filter(c => c.g === g.id).map(c => `<option value="${c.id}" ${ui.f.cat === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</optgroup>`).join("") +
       `<option value="chuyen" ${ui.f.cat === "chuyen" ? "selected" : ""}>Chuyển quỹ</option>`;
-    const tools = `${monthPicker()}${can.write(role()) ? `<button class="btn primary" id="new-tx">${svg("plus")}Lập phiếu</button>` : ""}`;
+    const tools = monthPicker();
+    const actions = can.write(role()) ? `<label class="btn" for="bank-file">${svg("upload")}Nhập sao kê</label><input type="file" id="bank-file" accept=".xlsx,.xls,.csv,.pdf,application/pdf" hidden><button class="btn primary" id="new-tx">${svg("plus")}Lập phiếu</button>` : "";
     const bulk = can.approve(role()) ? `<div class="preview-tools" id="bulk" ${ui.sel.size ? "" : 'style="display:none"'}><b>${ui.sel.size} đã chọn</b><select class="select" id="bulk-cat" style="width:260px"><option value="">Gán vào mục…</option>${s.groups.map(g => `<optgroup label="${g.id}. ${esc(g.name)}">${s.cats.filter(c => c.g === g.id && c.active !== false).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select><button class="btn" id="bulk-apply">Gán mục</button><button class="btn" id="bulk-ok">Duyệt</button><button class="btn ghost" id="bulk-clear">Bỏ chọn</button></div>` : "";
     const body = !list.length ? `<div class="empty">Không có giao dịch nào phù hợp.</div>` : ui.mobile ?
       `<div class="tx-list">${list.map(t => `<div class="tx" data-id="${t.id}"><div class="d">${dmy(t.date)} · ${esc(catName(t.cat, t.type))}</div><div class="amt ${t.type === "thu" ? "pos" : t.type === "chi" ? "" : "muted"}">${t.type === "thu" ? "+" : t.type === "chi" ? "−" : ""}${money(t.amount)}</div><div class="desc">${esc(t.desc || "(không có nội dung)")}</div><div class="meta">${t.status === "cho" ? '<span class="badge warn">Chờ duyệt</span>' : ""}${t.hasReceipt ? '<span class="badge">Có chứng từ</span>' : ""}</div></div>`).join("")}</div>` :
       `<div class="table-wrap"><table class="t"><thead><tr>${can.approve(role()) ? '<th style="width:36px"><input type="checkbox" id="sel-all"></th>' : ""}<th>Ngày</th><th>Nội dung</th><th>Mục</th><th class="num">Thu</th><th class="num">Chi</th><th>Trạng thái</th></tr></thead><tbody>
-        ${list.map(t => `<tr class="click" data-id="${t.id}">${can.approve(role()) ? `<td><input type="checkbox" class="sel" data-sel="${t.id}" ${ui.sel.has(t.id) ? "checked" : ""}></td>` : ""}<td class="nowrap">${dmy(t.date)}</td><td>${esc(t.desc || "")}${t.hasReceipt ? ' <span class="badge">CT</span>' : ""}</td><td>${esc(catName(t.cat, t.type))}</td><td class="num pos">${t.type === "thu" ? money(t.amount) : ""}</td><td class="num">${t.type === "chi" ? money(t.amount) : t.type === "chuyen" ? `<span class="muted">${money(t.amount)}</span>` : ""}</td><td>${t.status === "cho" ? '<span class="badge warn">Chờ duyệt</span>' : '<span class="badge pos">Đã duyệt</span>'}</td></tr>`).join("")}
+        ${list.map(t => `<tr class="click" data-id="${t.id}">${can.approve(role()) ? `<td><input type="checkbox" class="sel" data-sel="${t.id}" ${ui.sel.has(t.id) ? "checked" : ""}></td>` : ""}<td class="nowrap">${dmy(t.date)}</td><td class="desc-cell" title="${esc(t.desc || "")}">${t.hasReceipt ? '<span class="badge">CT</span> ' : ""}${esc(t.desc || "")}</td><td>${esc(catName(t.cat, t.type))}</td><td class="num pos">${t.type === "thu" ? money(t.amount) : ""}</td><td class="num">${t.type === "chi" ? money(t.amount) : t.type === "chuyen" ? `<span class="muted">${money(t.amount)}</span>` : ""}</td><td>${t.status === "cho" ? '<span class="badge warn">Chờ duyệt</span>' : '<span class="badge pos">Đã duyệt</span>'}</td></tr>`).join("")}
       </tbody></table></div>`;
-    return shell("Giao dịch", tools, `
-      <div class="card">
+    return shell("Giao dịch", tools, `${ui.imp ? importPreview() : ""}
+      <div class="card" ${ui.imp ? 'style="margin-top:var(--gap)"' : ""}>
         <div class="row wrap">
           <div class="seg" id="f-type">${[["", "Tất cả"], ["thu", "Thu"], ["chi", "Chi"], ["chuyen", "Chuyển"]].map(([v, l]) => `<button data-v="${v}" class="${ui.f.type === v ? "on" : ""}">${l}</button>`).join("")}</div>
           <select class="select" id="f-cat">${catOpts}</select>
@@ -203,7 +203,7 @@ PAGES["giao-dich"] = {
         <p class="muted small" style="margin:12px 0 0">${list.length} giao dịch · Thu <b class="pos">${money(tt)}</b> · Chi <b>${money(tc)}</b>${ui.f.status === "cho" ? " · đang lọc: chờ duyệt (mọi tháng)" : ""}</p>
         ${bulk}
         <div style="margin-top:12px">${body}</div>
-      </div>`);
+      </div>`, actions);
   },
   bind(root) {
     $$("#f-type button", root).forEach(b => b.onclick = () => { ui.f.type = b.dataset.v; render(); });
@@ -211,6 +211,8 @@ PAGES["giao-dich"] = {
     $("#f-status", root).onchange = e => { ui.f.status = e.target.value; render(); };
     let qt; $("#f-q", root).oninput = e => { clearTimeout(qt); qt = setTimeout(() => { ui.f.q = e.target.value; render(true); }, 250); };
     $("#new-tx", root) && ($("#new-tx", root).onclick = () => txModal(null));
+    const bf = $("#bank-file", root); if (bf) bf.onchange = () => { if (bf.files[0]) loadBank(bf.files[0]); bf.value = ""; };
+    bindImport(root);
     $$("[data-id]", root).forEach(el => el.onclick = e => { if (e.target.closest("input")) return; txModal(state.tx.get(el.dataset.id)); });
     $$(".sel", root).forEach(c => c.onchange = () => { c.checked ? ui.sel.add(c.dataset.sel) : ui.sel.delete(c.dataset.sel); render(true); });
     const all = $("#sel-all", root);
@@ -304,10 +306,8 @@ function txModal(t, presetType = "chi") {
 }
 
 // ================= NHẬP LIỆU =================
-PAGES["nhap-lieu"] = {
-  html() {
+function importPreview() {
     const imp = ui.imp;
-    const w = can.write(role());
     let pv = "";
     if (imp) {
       const sel = imp.rows.filter(r => r.include);
@@ -315,38 +315,22 @@ PAGES["nhap-lieu"] = {
       const months = [...new Set(imp.rows.map(r => ymOf(r.date)))].sort();
       const mapUi = imp.kind === "excel" ? `<details ${imp.rows.length ? "" : "open"}><summary class="small" style="cursor:pointer;margin-bottom:10px">Cột đã nhận diện (bấm để sửa nếu đọc sai)</summary><div class="map-row">${Object.entries(FIELD_LABELS).map(([f, l]) => `<div class="field"><label>${l}</label><select class="select" data-map="${f}"><option value="">—</option>${imp.headers.map((h, i) => `<option value="${i}" ${imp.map[f] === i ? "selected" : ""}>${esc(h || "Cột " + (i + 1))}</option>`).join("")}</select></div>`).join("")}</div></details>`
         : `<p class="muted small">${imp.headerFound ? "Đã nhận diện tiêu đề cột trong PDF." : "Không thấy tiêu đề cột: thu/chi được đoán theo dấu ± hoặc biến động số dư. Hãy kiểm tra cột Loại."} Kiểm tra kỹ từng dòng trước khi lưu.</p>`;
-      pv = `<div class="card" style="margin-top:var(--gap)">
+      pv = `<div class="card">
         <div class="card-head"><h2>Xem trước: ${esc(imp.name)}</h2><span class="badge acc">${imp.kind === "pdf" ? "PDF" : "Excel/CSV"}</span></div>
         ${mapUi}
         <p>${imp.rows.length} dòng · ${months.map(monthLabel).join(", ") || "—"} · Đã chọn ${sel.length}: thu <b class="pos">${money(st.thu || 0)}</b>, chi <b>${money(st.chi || 0)}</b>${st.chuyen ? `, chuyển quỹ ${money(st.chuyen)}` : ""}${imp.rows.some(r => r.dup) ? ` · <span class="badge">${imp.rows.filter(r => r.dup).length} dòng đã có, tự bỏ chọn</span>` : ""}</p>
         <div class="preview-tools"><button class="btn" id="pv-all">Chọn tất cả</button><button class="btn" id="pv-none">Bỏ chọn</button><span class="spacer"></span><button class="btn" id="pv-cancel">Hủy</button><button class="btn primary" id="pv-save" ${sel.length ? "" : "disabled"}>Lưu ${sel.length} giao dịch</button></div>
         <div class="table-wrap" style="max-height:65vh"><table class="t pv"><thead><tr><th></th><th>Ngày</th><th>Nội dung</th><th>Loại</th><th class="num">Số tiền</th><th>Mục</th><th>Ghi chú</th></tr></thead><tbody>
-        ${imp.rows.map((r, i) => `<tr class="${r.dup ? "dup" : ""}"><td><input type="checkbox" data-inc="${i}" ${r.include ? "checked" : ""}></td><td class="nowrap">${dmy(r.date)}</td><td class="descc">${esc(r.desc)}</td>
+        ${imp.rows.map((r, i) => `<tr class="${r.dup ? "dup" : ""}"><td><input type="checkbox" data-inc="${i}" ${r.include ? "checked" : ""}></td><td class="nowrap">${dmy(r.date)}</td><td class="desc-cell" title="${esc(r.desc)}">${esc(r.desc)}</td>
           <td><select class="select" data-type="${i}" style="min-width:110px"><option value="thu" ${r.type === "thu" ? "selected" : ""}>Thu</option><option value="chi" ${r.type === "chi" ? "selected" : ""}>Chi</option><option value="chuyen" ${r.type === "chuyen" ? "selected" : ""}>Chuyển quỹ</option></select></td>
           <td class="num ${r.type === "thu" ? "pos" : ""}">${money(r.amount)}</td><td>${catSelect(r.type, r.cat, "pc" + i).replace('class="select"', `class="select" data-cat="${i}"`)}</td>
           <td class="small">${r.matchId ? `<span class="badge pos">${esc(r.note)}</span>` : r.dup ? '<span class="badge">Đã có</span>' : r.type === "chi" && !r.auto ? '<span class="badge warn">Chưa rõ mục</span>' : ""}</td></tr>`).join("")}
         </tbody></table></div></div>`;
     }
-    return shell("Nhập liệu", "", `
-      <div class="grid k2">
-        <div class="card"><h2>Sao kê ngân hàng</h2>
-          <label class="drop" id="drop">${svg("upload")}<b>Chọn hoặc kéo thả file sao kê</b><span class="muted small">Excel (.xlsx, .xls), CSV hoặc PDF gốc từ ngân hàng</span>
-            <input type="file" id="bank-file" accept=".xlsx,.xls,.csv,.pdf,application/pdf" hidden ${w ? "" : "disabled"}></label>
-          <p class="muted small" style="margin-bottom:0">Tiền vào được ghi là thu cúng dường. Tiền ra được tự gán mục theo từ khóa và tự khớp với phiếu chi chuyển khoản cùng số tiền. Dòng đã nhập trước đó sẽ không bị nhập trùng.</p></div>
-        <div class="card"><h2>Phiếu thu / chi</h2>
-          <p class="muted">Dùng cho khoản chi tiền mặt, hoặc chi chuyển khoản muốn ghi kèm hóa đơn trước khi có sao kê.</p>
-          <div class="row"><button class="btn primary" id="new-chi" ${w ? "" : "disabled"}>Lập phiếu chi</button><button class="btn" id="new-thu" ${w ? "" : "disabled"}>Lập phiếu thu</button></div></div>
-      </div>${pv}`);
-  },
-  bind(root) {
-    $("#new-chi", root).onclick = () => txModal(null, "chi");
-    $("#new-thu", root).onclick = () => txModal(null, "thu");
-    const inp = $("#bank-file", root), drop = $("#drop", root);
-    inp.onchange = () => inp.files[0] && loadBank(inp.files[0]);
-    drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
-    drop.ondragleave = () => drop.classList.remove("over");
-    drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) loadBank(f); };
-    if (!ui.imp) return;
+    return pv;
+}
+function bindImport(root) {
+    if (!ui.imp || !$("#pv-save", root)) return;
     const imp = ui.imp;
     $$("[data-map]", root).forEach(s => s.onchange = () => {
       const f = s.dataset.map; if (s.value === "") delete imp.map[f]; else imp.map[f] = Number(s.value);
@@ -359,8 +343,8 @@ PAGES["nhap-lieu"] = {
     $("#pv-none", root).onclick = () => { imp.rows.forEach(r => r.include = false); render(true); };
     $("#pv-cancel", root).onclick = () => { ui.imp = null; render(); };
     $("#pv-save", root).onclick = saveImport;
-  },
-};
+}
+
 async function loadBank(file) {
   toast("Đang đọc file…", 1500);
   try {
@@ -368,7 +352,7 @@ async function loadBank(file) {
     const res = isPdf ? await readPdf(file) : await readExcel(file);
     if (!res.items.length) throw new Error("Không tìm thấy dòng giao dịch nào.");
     ui.imp = { name: file.name, kind: res.kind, headers: res.headers, map: res.map, raw: res.rows, hi: res.hi, headerFound: res.headerFound, rows: classify(res.items) };
-    render(); toast(`Đã đọc ${res.items.length} giao dịch`);
+    if (route() !== "giao-dich") location.hash = "#/giao-dich"; else render(); toast(`Đã đọc ${res.items.length} giao dịch`);
   } catch (e) { console.error(e); toast("Không đọc được: " + e.message, 6000); }
 }
 async function saveImport() {
@@ -384,7 +368,7 @@ async function saveImport() {
     $("#pv-save").disabled = true;
     await api.batchTx(adds, patches);
     toast(`Đã lưu ${adds.length} giao dịch${patches.length ? `, khớp ${patches.length} phiếu chi` : ""}`, 4000);
-    ui.imp = null; if (adds[0]) ui.ym = ymOf(adds[adds.length - 1].date); location.hash = "#/giao-dich";
+    ui.imp = null; if (adds[0]) ui.ym = ymOf(adds[adds.length - 1].date); if (route() === "giao-dich") render(); else location.hash = "#/giao-dich";
   } catch (e) { toast("Lỗi khi lưu: " + e.message, 6000); $("#pv-save").disabled = false; }
 }
 
@@ -467,7 +451,7 @@ PAGES["bao-cao"] = {
         <p>Kỳ: <b>${P.label}</b> · Thu <b class="pos">${money(a.thu)}</b> · Chi <b>${money(a.chi)}</b> · Cân đối <b class="${a.thu - a.chi < 0 ? "neg" : "pos"}">${signed(a.thu - a.chi)}</b> · ${a.n} giao dịch</p>
         <label class="small" style="display:block;margin-bottom:14px"><input type="checkbox" id="r-detail"> Kèm bảng kê chi tiết từng giao dịch</label>
         <div class="row"><button class="btn primary" id="r-pdf">${svg("download")}Xuất báo cáo PDF</button><button class="btn" id="r-xlsx">${svg("download")}Xuất sổ giao dịch Excel</button></div>
-        <p class="muted small" style="margin-bottom:0">Báo cáo gồm: tổng hợp kế hoạch và thực tế, bảng biến động theo mục (kỳ trước, kỳ này, kỳ sau, lũy kế), các cảnh báo bất thường và phần ký duyệt.</p>
+        <p class="muted small" style="margin-bottom:0">Báo cáo khổ A4 ngang theo mẫu: Kế hoạch, Thực tế, Chênh lệch (kèm % trên tổng thu) của kỳ và lũy kế từ đầu năm; biểu đồ thu và cân đối 12 tháng; cảnh báo bất thường và phần ký duyệt.</p>
       </div>`);
   },
   bind(root) {
@@ -492,7 +476,7 @@ function exportXlsx(P) {
 // ================= KHÁC (điện thoại) =================
 PAGES["khac"] = {
   html() {
-    return shell("Khác", "", `<div class="menu-list">${["ngan-sach", "bao-cao", "cai-dat"].map(id => { const n = NAV.find(x => x.id === id); return `<a class="nav-item" href="#/${id}">${svg(n.icon)}<span>${n.label}</span></a>`; }).join("")}</div>`);
+    return shell("Khác", "", `<div class="menu-list">${["ngan-sach", "cai-dat"].map(id => { const n = NAV.find(x => x.id === id); return `<a class="nav-item" href="#/${id}">${svg(n.icon)}<span>${n.label}</span></a>`; }).join("")}</div>`);
   },
 };
 
