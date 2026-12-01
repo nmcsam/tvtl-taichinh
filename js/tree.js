@@ -16,15 +16,18 @@ export const GUT = 2;                        // số cột lề (độ sâu tố
 export const N1 = "①", N2 = "②";
 
 // rows: {t: "head"|"item"|"total", d: độ sâu, label, row, id?, grp?, code?, double?, final?}
-export function makeRows({ thuItems, thuTotal, groups, chiTotal, bal, balLabel }) {
+// addRows: thêm dòng "+ Thêm mục" cuối mỗi nhóm (chỉ dùng trên màn hình Ngân sách)
+export function makeRows({ thuItems, thuTotal, groups, chiTotal, bal, balLabel, addRows = false }) {
   const out = [];
   out.push({ t: "head", d: 0, label: `Thu ${N1}`, code: "G:THU" });
   thuItems.forEach(it => out.push({ t: "item", d: 1, label: it.name, row: it.row, id: it.id, grp: "THU" }));
+  if (addRows) out.push({ t: "add", d: 1, label: "Thêm mục thu", add: "THU" });
   out.push({ t: "total", d: 0, label: `Tổng thu ${N1}`, row: thuTotal, code: "S" });
   out.push({ t: "head", d: 0, label: `Chi ${N2}`, code: "H:CHI", double: true });
   for (const g of groups) {
     out.push({ t: "head", d: 1, label: `${circLetter(g.id)}. ${g.name}`, code: "G:" + g.id });
     g.items.forEach(it => out.push({ t: "item", d: 2, label: it.name, row: it.row, id: it.id, grp: g.id }));
+    if (addRows) out.push({ t: "add", d: 2, label: `Thêm mục vào ${circLetter(g.id)}`, add: g.id });
     out.push({ t: "total", d: 1, label: `Tổng ${circLetter(g.id)}`, row: g.total, code: "S" });
   }
   out.push({ t: "total", d: 0, label: `Tổng chi ${N2}`, row: chiTotal, code: "S" });
@@ -33,7 +36,8 @@ export function makeRows({ thuItems, thuTotal, groups, chiTotal, bal, balLabel }
 }
 
 // HTML: heads = ["Mục", ...cột số]; vals(row, rowSpec) → chuỗi <td class="num">…; attrs(rowSpec) → thuộc tính <tr>
-export function htmlTable(rows, heads, vals, { attrs = () => "", drag = false } = {}) {
+// del: hiện nút ✕ cuối tên mỗi mục (data-del="nhóm:mã") — trang Ngân sách
+export function htmlTable(rows, heads, vals, { attrs = () => "", drag = false, del = false } = {}) {
   const n = heads.length - 1;
   let h = `<table class="t tree"><colgroup>${'<col class="gcol">'.repeat(GUT)}<col class="ncol">${'<col>'.repeat(n)}</colgroup>`;
   h += `<thead><tr><th colspan="${GUT + 1}">${heads[0]}</th>${heads.slice(1).map(x => `<th class="num">${x}</th>`).join("")}</tr></thead><tbody>`;
@@ -41,8 +45,14 @@ export function htmlTable(rows, heads, vals, { attrs = () => "", drag = false } 
     const cls = [`r-${r.t}`, r.double ? "dbl" : "", r.final ? "final" : ""].join(" ");
     let tds = "";
     for (let k = 0; k < r.d; k++) tds += `<td class="gut${k >= 1 ? " gl" : ""}"></td>`;
+    if (r.t === "add") {
+      tds += `<td colspan="${GUT - r.d + 1}" class="nm${r.d >= 1 ? " gl" : ""}"><button class="add-row" data-add="${esc(r.add)}">＋ ${esc(r.label)}</button></td>` + '<td class="num"></td>'.repeat(n);
+      h += `<tr class="r-add">${tds}</tr>`;
+      return;
+    }
     const handle = drag && r.t === "item" ? `<span class="drag" title="Kéo để đổi thứ tự" aria-label="Kéo để đổi thứ tự">⋮⋮</span>` : "";
-    tds += `<td colspan="${GUT - r.d + 1}" class="nm${r.d >= 1 ? " gl" : ""}">${handle}${esc(r.label)}</td>`;
+    const x = del && r.t === "item" ? `<button class="row-del" data-del="${esc(r.grp)}:${esc(r.id)}" title="Bỏ dòng này (ẩn mục)" aria-label="Bỏ dòng ${esc(r.label)}">✕</button>` : "";
+    tds += `<td colspan="${GUT - r.d + 1}" class="nm${r.d >= 1 ? " gl" : ""}${x ? " has-del" : ""}">${handle}${esc(r.label)}${x}</td>`;
     tds += r.row !== undefined ? vals(r.row, r) : '<td class="num"></td>'.repeat(n);
     h += `<tr class="${cls}" ${r.grp ? `data-grp="${r.grp}" data-id="${r.id}"` : ""} ${attrs(r)}>${tds}</tr>`;
   });

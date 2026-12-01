@@ -95,8 +95,8 @@ export async function exportReportXlsx(period, loadExcelJS) {
 
   // ---- ① Nguồn thu (trái) | ② Thu theo hình thức (phải) ----
   let r = 6;
-  const incRows = s.incomeCats.filter(c => c.active !== false || A.inc[c.id]).map((c, i) => {
-    const kh = c.id === "cung_duong" ? P.thu : null, tt = A.inc[c.id] || 0;
+  const incRows = s.incomeCats.filter(c => c.active !== false || A.inc[c.id] || P.inc[c.id]).map((c, i) => {
+    const kh = c.id in P.inc ? P.inc[c.id] : (c.id === "cung_duong" ? 0 : null), tt = A.inc[c.id] || 0;
     const n = txs.filter(t => t.type === "thu" && (t.cat === c.id || (c.id === "cung_duong" && !s.incomeCats.some(x => x.id === t.cat)))).length;
     return [i + 1, c.name, kh, tt, pctOf(tt, kh), `${n} lượt`];
   });

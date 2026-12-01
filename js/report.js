@@ -34,7 +34,7 @@ export function buildRows(period) {
   const A = actual(ms), P = plan(ms), LA = actual(lkMs), LP = plan(lkMs);
   const v = (kh, tt, lkh, ltt) => ({ kh, tt, lkh, ltt });
   const nz = x => x.kh || x.tt || x.lkh || x.ltt;
-  const thuItems = s.incomeCats.map(c => ({ id: c.id, name: c.name, row: v(c.id === "cung_duong" ? P.thu : 0, A.inc[c.id] || 0, c.id === "cung_duong" ? LP.thu : 0, LA.inc[c.id] || 0) })).filter(x => nz(x.row) || x.id === "cung_duong");
+  const thuItems = s.incomeCats.map(c => ({ id: c.id, name: c.name, row: v(P.inc[c.id] || 0, A.inc[c.id] || 0, LP.inc[c.id] || 0, LA.inc[c.id] || 0) })).filter(x => nz(x.row) || x.id === "cung_duong");
   const groups = [];
   for (const g of s.groups) {
     const items = s.cats.filter(c => c.g === g.id).map(c => ({ id: c.id, name: c.name, row: v(P.cat[c.id] || 0, A.cat[c.id] || 0, LP.cat[c.id] || 0, LA.cat[c.id] || 0) })).filter(x => nz(x.row));

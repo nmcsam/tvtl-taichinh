@@ -238,7 +238,10 @@ table.t td { white-space: nowrap; }
 .btns { display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; max-width: 100%; }
 .toolrow { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .btn.sm { font-size: .85rem; }
-@media (max-width: 820px) { :root { --h: 38px; } .btns { display: grid; grid-auto-flow: row; grid-template-columns: 1fr 1fr; width: 100%; } }
+@media (max-width: 820px) { :root { --h: 38px; } .btns { display: grid; grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; } }
+/* 1.9.1: hàng 3 nút chữ dài (Báo cáo) trên điện thoại xếp 1 cột cho bằng nhau; hàng 4 nút chỗ hẹp xếp 2 × 2 */
+@media (max-width: 1150px) { .btns.btns-3 { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
+  .btns.btns-4 { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* bố cục đầu mục kiểu sổ sách: Ⓐ. Nhóm / các mục trong khung / Tổng Ⓐ */
 .circ { display: inline-grid; place-items: center; width: 1.3em; height: 1.3em; border: 1.4px solid currentColor; border-radius: 50%; font-size: .82em; line-height: 1; vertical-align: .05em; }
@@ -301,3 +304,13 @@ table.tree tr[data-cat] { cursor: pointer; } table.tree tr[data-cat]:hover td { 
 table.tree td.inp { padding: 0 4px; } table.tree td.inp .input { height: calc(var(--rh) - 6px); }
 table.tree .drag { display: inline-block; width: 1.1em; margin-right: 4px; color: #b5a688; cursor: grab; touch-action: none; user-select: none; letter-spacing: -2px; }
 table.tree tr.dragging td { background: var(--accent-soft) !important; }
+/* Ngân sách: thêm / bỏ dòng (1.9.1) */
+table.tree td.nm.has-del { padding-right: var(--rh); }
+table.tree .row-del { position: absolute; right: 3px; top: 3px; width: calc(var(--rh) - 6px); height: calc(var(--rh) - 6px); padding: 0; border: 1px solid transparent; border-radius: var(--r); background: none; color: #b5a688; font: inherit; line-height: 1; cursor: pointer; }
+table.tree .row-del:hover, table.tree .row-del:focus-visible { border-color: var(--line); color: var(--neg); background: #fff; }
+table.tree tr.r-add td { height: var(--rh); }
+table.tree .add-row { height: calc(var(--rh) - 6px); padding: 0 8px; margin-left: -8px; border: 1px dashed transparent; border-radius: var(--r); background: none; color: var(--accent); font: inherit; cursor: pointer; }
+table.tree .add-row:hover, table.tree .add-row:focus-visible { border-color: var(--accent); background: var(--accent-soft); }
+.save-state { display: inline-flex; align-items: center; gap: 6px; }
+.save-state.err { color: var(--neg); font-weight: 600; }
+@media (max-width: 820px) { table.tree .row-del { width: calc(var(--rh) - 2px); height: calc(var(--rh) - 2px); top: 1px; right: 1px; } }

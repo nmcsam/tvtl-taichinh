@@ -32,11 +32,18 @@ export function actual(months) {
   cache.set(key, r);
   return r;
 }
+// Kế hoạch thu theo nguồn thu. Bản cũ (trước 1.9.1) chỉ có một số `income` → tính là "Thu cúng dường".
+export function planIncomes(b) {
+  if (!b) return {};
+  if (b.incomes && typeof b.incomes === "object") return b.incomes;
+  return Number(b.income) ? { cung_duong: Number(b.income) } : {};
+}
 export function plan(months) {
-  const r = { thu: 0, chi: 0, cat: {}, has: false };
+  const r = { thu: 0, chi: 0, cat: {}, inc: {}, has: false };
   for (const m of months) {
     const b = state.budgets[m]; if (!b) continue;
-    r.has = true; r.thu += Number(b.income) || 0;
+    r.has = true;
+    for (const [k, v] of Object.entries(planIncomes(b))) { r.inc[k] = (r.inc[k] || 0) + (Number(v) || 0); r.thu += Number(v) || 0; }
     for (const [k, v] of Object.entries(b.cats || {})) { r.cat[k] = (r.cat[k] || 0) + (Number(v) || 0); r.chi += Number(v) || 0; }
   }
   return r;
@@ -86,10 +93,10 @@ export function variance(period) {
 
   // Thu
   rows.push({ kind: "grp", name: "THU" });
-  const incList = s.incomeCats.filter(c => c.active !== false || (cur.inc[c.id] || lkA.inc[c.id]));
+  const incList = s.incomeCats.filter(c => c.active !== false || cur.inc[c.id] || lkA.inc[c.id] || curPlan.inc[c.id] || lkP.inc[c.id]);
   incList.forEach(c => rows.push(mk("cat", c.name, {
-    prev: prev.inc[c.id] || 0, cur: cur.inc[c.id] || 0, curPlan: c.id === "cung_duong" ? curPlan.thu : 0,
-    next: c.id === "cung_duong" ? nextPlan.thu : 0, lkPlan: c.id === "cung_duong" ? lkP.thu : 0, lkAct: lkA.inc[c.id] || 0,
+    prev: prev.inc[c.id] || 0, cur: cur.inc[c.id] || 0, curPlan: curPlan.inc[c.id] || 0,
+    next: nextPlan.inc[c.id] || 0, lkPlan: lkP.inc[c.id] || 0, lkAct: lkA.inc[c.id] || 0,
   }, true, { id: c.id, type: "thu" })));
   const thuRow = mk("total", "Tổng thu", sumOf(x => x.thu), true, { id: "_thu" });
   rows.push(thuRow);

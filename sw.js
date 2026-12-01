@@ -1,5 +1,5 @@
 // Bộ nhớ đệm để app mở được cả khi mất mạng. Đổi VERSION mỗi lần cập nhật code.
-const VERSION = "tvtl-v1.9.0";
+const VERSION = "tvtl-v1.9.1";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest",
   "js/app.js", "js/tree.js", "js/report-xlsx.js", "js/version.js", "vendor/exceljs.min.js", "js/store.js", "js/config.js", "js/categories.js", "js/util.js", "js/analysis.js", "js/importer.js", "js/report.js", "js/sample.js",
   "vendor/xlsx.full.min.js", "vendor/chart.umd.min.js", "vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js", "vendor/pdf.min.js", "vendor/pdf.worker.min.js",

@@ -1,5 +1,5 @@
 import { state, subscribe, initStore, api, can, ROLES } from "./store.js";
-import { actual, plan, variance, alerts, periodOf, balanceAfter, yearSeries, bumpCache, catName, openingOf } from "./analysis.js";
+import { actual, plan, planIncomes, variance, alerts, periodOf, balanceAfter, yearSeries, bumpCache, catName, openingOf } from "./analysis.js";
 import { readExcel, readPdf, rowsToItems, classify, autoMap, FIELD_LABELS } from "./importer.js";
 import { buildReport } from "./report.js";
 import { exportReportXlsx } from "./report-xlsx.js";
@@ -67,19 +67,25 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { swReg = r; r.update().catch(() => {}); }).catch(() => {});
   // có bản mới → tự tải lại một lần
   let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; flushNow(); setTimeout(() => location.reload(), 300); } });
 }
 async function checkUpdate() {
   try {
     if (swReg) await swReg.update();
     const t = await (await fetch("js/version.js?x=" + Date.now(), { cache: "no-store" })).text();
     const v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
-    if (v && v !== APP_VERSION) { toast(`Đang cập nhật lên phiên bản ${v}…`); setTimeout(() => location.reload(), 800); }
+    if (v && v !== APP_VERSION) { flushNow(); toast(`Đang cập nhật lên phiên bản ${v}…`); setTimeout(() => location.reload(), 800); }
     else toast(`Đang dùng bản mới nhất (${APP_VERSION})`);
   } catch (e) { toast("Không kiểm tra được (mất mạng?)"); }
 }
 matchMedia("(max-width: 820px)").addEventListener("change", e => { ui.mobile = e.matches; render(); });
 addEventListener("hashchange", () => render());
+// Tự lưu (1.9.1): trang đang mở đăng ký ui.flush (ghi ngay số đang gõ dở) và ui.onLeave (hỏi khi rời trang).
+// Gọi khi chuyển trang / đổi tháng (trong render), ẩn app, đóng tab, tải lại để cập nhật.
+const flushNow = () => { try { ui.flush && ui.flush(); } catch (e) { console.error(e); } };
+addEventListener("pagehide", flushNow);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushNow(); });
+addEventListener("beforeunload", e => { flushNow(); if (ui.catDirty) { e.preventDefault(); e.returnValue = ""; } });
 
 let started = false;
 window.addEventListener("DOMContentLoaded", start);
@@ -138,6 +144,10 @@ function render(live = false) {
   const page = PAGES[r === "nhap-lieu" ? "giao-dich" : r] || PAGES["tong-quan"];
   const y = live ? scrollY : 0;
   const keepFocus = live && document.activeElement && document.activeElement.id;
+  // ghi ngay số đang gõ dở trước khi dựng lại trang; rời trang thì hỏi việc chưa lưu (Danh mục)
+  const leave = ui.onLeave; flushNow(); ui.flush = null; ui.onLeave = null;
+  if (!live && leave) { try { leave(); } catch (e) { console.error(e); } }
+  if (!live) ui.catDirty = false;
   $("#app").innerHTML = page.html();
   bindMonthPicker($("#app"));
   bindAa($("#app"));
@@ -491,68 +501,188 @@ async function reorderCats(grp, ids) {
   const s = state.settings;
   if (grp === "THU") {
     const rest = s.incomeCats.filter(c => !ids.includes(c.id));
-    await api.saveSettings({ incomeCats: [...ids.map(id => s.incomeCats.find(c => c.id === id)).filter(Boolean), ...rest] });
+    putSettings({ incomeCats: [...ids.map(id => s.incomeCats.find(c => c.id === id)).filter(Boolean), ...rest] }).catch(warnErr("thứ tự"));
   } else {
     const order = ids.map(id => s.cats.find(c => c.id === id)).filter(Boolean);
     let i = 0;
     const cats = s.cats.map(c => (c.g === grp && ids.includes(c.id) ? order[i++] : c));
-    await api.saveSettings({ cats });
+    putSettings({ cats }).catch(warnErr("thứ tự"));
   }
   toast("Đã đổi thứ tự");
 }
 
 // ================= NGÂN SÁCH =================
+// 1.9.1 (anh Sam 01/12/2026): tự lưu khi gõ (không còn nút Lưu); thêm / bỏ dòng ngay trên bảng;
+// phần Thu lập kế hoạch theo từng nguồn thu (budgets.incomes), `income` vẫn giữ = tổng thu cho bản cũ.
+const hhmm = () => new Date().toTimeString().slice(0, 5);
+// ghi vào state ngay (dựng lại trang thấy số mới cả khi mạng chậm) rồi gửi lên máy chủ
+function putSettings(patch) { state.settings = { ...state.settings, ...patch }; bumpCache(); return Promise.resolve(api.saveSettings(patch)); }
+function putBudgets(map) { Object.assign(state.budgets, map); return Promise.resolve(api.setBudgets(map)); }
+const warnErr = what => e => { console.error(e); toast(`Chưa lưu được ${what}: ${e.message}`, 6000); };
+
 PAGES["ngan-sach"] = {
   html() {
-    const s = state.settings, b = state.budgets[ui.ym] || { income: 0, cats: {} };
-    const ed = can.budget(role());
+    const s = state.settings, b = state.budgets[ui.ym] || {}, bi = planIncomes(b), bc = b.cats || {};
+    const ed = can.budget(role()), edCat = ed && can.settings(role());
     const a = actual([ui.ym]), p3 = actual([1, 2, 3].map(k => addMonths(ui.ym, -k)));
-    const inp = (key, v, g) => `<td class="num inp"><input class="input right" inputmode="numeric" data-b="${key}" ${g ? `data-g="${g}"` : ""} value="${v ? money(v) : ""}" ${ed ? "" : "disabled"}></td>`;
-    const bc = b.cats || {};
-    const catsOf = g => s.cats.filter(c => (g ? c.g === g : true) && c.active !== false && s.groups.some(x => x.id === c.g && x.active !== false));
-    const kh = k => k === "thu" ? Number(b.income) || 0 : k === "chi" ? catsOf().reduce((x, c) => x + (Number(bc[c.id]) || 0), 0) : k === "bal" ? kh("thu") - kh("chi") : catsOf(k).reduce((x, c) => x + (Number(bc[c.id]) || 0), 0);
-    const tt = (k, src) => k === "thu" ? src.thu : k === "chi" ? src.chi : k === "bal" ? src.thu - src.chi : catsOf(k).reduce((x, c) => x + (src.cat[c.id] || 0), 0);
+    const has = v => Number(v) > 0, on = x => x.active !== false;
+    // mục đã ẩn nhưng tháng này còn số kế hoạch thì vẫn hiện (ghi "đã ẩn") để tổng không lệch
+    const incList = s.incomeCats.filter(c => on(c) || has(bi[c.id]));
+    const groups = s.groups.map(g => ({ g, items: s.cats.filter(c => c.g === g.id && ((on(g) && on(c)) || has(bc[c.id]))) })).filter(x => on(x.g) || x.items.length);
+    const lbl = (c, g) => c.name + (on(c) && (!g || on(g)) ? "" : " (đã ẩn)");
+    const sumKH = { thu: incList.reduce((x, c) => x + (Number(bi[c.id]) || 0), 0), chi: 0 };
+    groups.forEach(({ g, items }) => { sumKH[g.id] = items.reduce((x, c) => x + (Number(bc[c.id]) || 0), 0); sumKH.chi += sumKH[g.id]; });
+    sumKH.bal = sumKH.thu - sumKH.chi;
+    const avg3 = { thu: p3.thu / 3, chi: p3.chi / 3, cat: Object.fromEntries(Object.entries(p3.cat).map(([x, y]) => [x, y / 3])) };
+    const tt = (k, src) => k === "thu" ? src.thu : k === "chi" ? src.chi : k === "bal" ? src.thu - src.chi : (groups.find(x => x.g.id === k)?.items || []).reduce((x, c) => x + (src.cat[c.id] || 0), 0);
     const sv = v => v < 0 ? `<span class="neg">${signed(v)}</span>` : money(v);
+    const inp = r => `<td class="num inp"><input class="input right" inputmode="numeric" data-b="${r.key}" data-k="${r.kind}" ${r.g ? `data-g="${r.g}"` : ""} value="${r.v ? money(r.v) : ""}" aria-label="Kế hoạch ${esc(r.name)}" ${ed ? "" : "disabled"}></td>`;
     const vals = r => {
-      if (r.key) return inp(r.key, r.key === "income" ? b.income : bc[r.key], r.g) + `<td class="num">${money(r.key === "income" ? a.thu : a.cat[r.key] || 0)}</td><td class="num">${money(r.key === "income" ? p3.thu / 3 : (p3.cat[r.key] || 0) / 3)}</td>`;
-      const k = r.sum, bold = true;
-      const w = x => bold ? `<b>${x}</b>` : x;
-      return `<td class="num" data-sum="${k}">${w(sv(kh(k)))}</td><td class="num">${w(sv(tt(k, a)))}</td><td class="num">${w(sv(tt(k, { thu: p3.thu / 3, chi: p3.chi / 3, cat: Object.fromEntries(Object.entries(p3.cat).map(([x, y]) => [x, y / 3])) })))}</td>`;
+      if (r.key) {
+        const isInc = r.kind === "inc";
+        return inp(r) + `<td class="num">${money(isInc ? a.inc[r.key] || 0 : a.cat[r.key] || 0)}</td><td class="num">${money(isInc ? (p3.inc[r.key] || 0) / 3 : (p3.cat[r.key] || 0) / 3)}</td>`;
+      }
+      const k = r.sum;
+      return `<td class="num" data-sum="${k}"><b>${sv(sumKH[k] || 0)}</b></td><td class="num"><b>${sv(tt(k, a))}</b></td><td class="num"><b>${sv(tt(k, avg3))}</b></td>`;
     };
+    const tools = ed ? `<div class="btns${edCat ? " btns-4" : ""}" style="margin-bottom:12px"><button class="btn" id="b-copy">Chép từ tháng trước</button><button class="btn" id="b-avg">Theo thực tế TB 3 tháng</button><button class="btn" id="b-year">Áp dụng đến hết năm</button>${edCat ? `<button class="btn" id="b-gadd">${svg("plus")}Thêm nhóm</button>` : ""}</div>` : "";
     return shell("Ngân sách kế hoạch", monthPicker(), `
       <div class="card">
-        <div class="card-head"><h2>${monthLabel(ui.ym)}</h2><span class="muted small">Đơn vị: đồng</span></div>
-        ${ed ? `<div class="btns" style="margin-bottom:12px"><button class="btn" id="b-copy">Chép từ tháng trước</button><button class="btn" id="b-avg">Theo thực tế TB 3 tháng</button><button class="btn" id="b-year">Áp dụng đến hết năm</button><button class="btn primary" id="b-save">Lưu ngân sách</button></div>` : ""}
+        <div class="card-head"><h2>${monthLabel(ui.ym)}</h2><span class="muted small">${ed ? `<span class="save-state" id="b-state">${state.budgets[ui.ym] ? "Đã lưu" : "Tự động lưu khi gõ"}</span> · ` : ""}Đơn vị: đồng</span></div>
+        ${tools}
         <div class="table-wrap">${htmlTable(makeRows({
-          thuItems: [{ id: "income", name: "Thu cúng dường", row: { key: "income" } }], thuTotal: { sum: "thu" },
-          groups: s.groups.filter(g => g.active !== false).map(g => ({ id: g.id, name: g.name, items: s.cats.filter(c => c.g === g.id && c.active !== false).map(c => ({ id: c.id, name: c.name, row: { key: c.id, g: g.id } })), total: { sum: g.id, g: g.id } })),
-          chiTotal: { sum: "chi" }, bal: { sum: "bal" }, balLabel: "Dự kiến cân đối (① − ②)" }), ["Mục", "Kế hoạch tháng", "Thực tế tháng này", "TB 3 tháng trước"], vals, { drag: can.settings(role()) })}</div></div>`);
+          thuItems: incList.map(c => ({ id: c.id, name: lbl(c), row: { key: c.id, kind: "inc", v: bi[c.id], name: c.name } })), thuTotal: { sum: "thu" },
+          groups: groups.map(({ g, items }) => ({ id: g.id, name: g.name + (on(g) ? "" : " (đã ẩn)"), items: items.map(c => ({ id: c.id, name: lbl(c, g), row: { key: c.id, kind: "cat", g: g.id, v: bc[c.id], name: c.name } })), total: { sum: g.id } })),
+          chiTotal: { sum: "chi" }, bal: { sum: "bal" }, balLabel: "Dự kiến cân đối (① − ②)", addRows: edCat }),
+          ["Mục", "Kế hoạch tháng", "Thực tế tháng này", "TB 3 tháng trước"], vals, { drag: edCat, del: edCat })}</div></div>`);
   },
   bind(root) {
+    const ym = ui.ym, st = $("#b-state", root), s = state.settings;
+    const setState = (t, err = false) => { if (st) { st.textContent = t; st.classList.toggle("err", err); } };
+    const inputs = () => $$("[data-b]", root);
     const recalc = () => {
-      const v = k => vnd(($(`[data-b="${k}"]`, root) || {}).value || "");
-      const gsum = g => $$(`[data-g="${g}"]`, root).reduce((x, e) => x + vnd(e.value), 0);
       const fmt = x => x < 0 ? `<span class="neg">${signed(x)}</span>` : money(x);
-      const thu = v("income"), chi = $$("[data-g]", root).reduce((x, e) => x + vnd(e.value), 0);
+      const sum = sel => $$(sel, root).reduce((x, e) => x + vnd(e.value), 0);
+      const thu = sum('[data-k="inc"]'), chi = sum('[data-k="cat"]');
       $$("[data-sum]", root).forEach(td => {
-        const k = td.dataset.sum, x = k === "thu" ? thu : k === "chi" ? chi : k === "bal" ? thu - chi : gsum(k);
+        const k = td.dataset.sum, x = k === "thu" ? thu : k === "chi" ? chi : k === "bal" ? thu - chi : sum(`[data-g="${k}"]`);
         td.innerHTML = `<b>${fmt(x)}</b>`;
       });
     };
-    $$("[data-b]", root).forEach(i => i.oninput = () => { const v = vnd(i.value); i.value = v ? money(v) : ""; recalc(); });
-    enableDrag($("table.tree", root), async (grp, ids) => { if (grp !== "THU") await reorderCats(grp, ids); });
-    if (!$("#b-save", root)) return;
-    const read = () => { const out = { income: 0, cats: {} }; $$("[data-b]", root).forEach(i => { const v = vnd(i.value); if (i.dataset.b === "income") out.income = v; else if (v) out.cats[i.dataset.b] = v; }); return out; };
-    const fill = d => { $$("[data-b]", root).forEach(i => { const v = i.dataset.b === "income" ? d.income : (d.cats || {})[i.dataset.b]; i.value = v ? money(Math.round(v / 1000) * 1000) : ""; }); recalc(); };
-    $("#b-copy", root).onclick = () => { const p = state.budgets[addMonths(ui.ym, -1)]; if (!p) return toast("Tháng trước chưa có ngân sách"); fill(p); toast("Đã chép, bấm Lưu để ghi"); };
-    $("#b-avg", root).onclick = () => { const p3 = actual([1, 2, 3].map(k => addMonths(ui.ym, -k))); const c = {}; Object.entries(p3.cat).forEach(([k, v]) => c[k] = v / 3); fill({ income: p3.thu / 3, cats: c }); toast("Đã điền theo TB 3 tháng, bấm Lưu để ghi"); };
-    $("#b-save", root).onclick = async () => { await api.setBudget(ui.ym, read()); toast("Đã lưu ngân sách " + monthLabel(ui.ym)); render(); };
-    $("#b-year", root).onclick = async () => {
-      const d = read(), y = ui.ym.slice(0, 4), map = {};
-      monthsBetween(ui.ym, `${y}-12`).forEach(m => map[m] = d);
-      if (!confirm(`Ghi ngân sách này cho ${Object.keys(map).length} tháng, từ ${monthLabel(ui.ym)} đến hết năm ${y}?`)) return;
-      await api.setBudgets(map); toast("Đã áp dụng đến hết năm"); render();
+    // đọc bảng; mục không có ô trên màn hình (vd đã xoá khỏi danh mục) thì giữ nguyên số cũ, không làm mất
+    const read = () => {
+      const old = state.budgets[ym] || {}, shown = new Set(inputs().map(i => i.dataset.k + ":" + i.dataset.b));
+      const out = { income: 0, incomes: {}, cats: {} };
+      Object.entries(planIncomes(old)).forEach(([k, v]) => { if (!shown.has("inc:" + k) && v) out.incomes[k] = Number(v) || 0; });
+      Object.entries(old.cats || {}).forEach(([k, v]) => { if (!shown.has("cat:" + k) && v) out.cats[k] = Number(v) || 0; });
+      inputs().forEach(i => { const v = vnd(i.value); if (!v) return; if (i.dataset.k === "inc") out.incomes[i.dataset.b] = v; else out.cats[i.dataset.b] = v; });
+      out.income = Object.values(out.incomes).reduce((x, v) => x + v, 0);
+      return out;
     };
+    // ---- tự lưu ----
+    let timer = null, dirty = false, seq = 0;
+    const save = () => {
+      clearTimeout(timer); timer = null;
+      if (!dirty) return;
+      dirty = false;
+      const d = read(), my = ++seq;
+      state.budgets[ym] = d;
+      setState("Đang lưu…");
+      Promise.resolve(api.setBudget(ym, d))
+        .then(() => { if (my === seq) setState("Đã lưu lúc " + hhmm()); })
+        .catch(e => { if (my === seq) { dirty = true; setState("Chưa lưu được — kiểm tra mạng", true); } warnErr("ngân sách")(e); });
+      if (!navigator.onLine) setState("Đã lưu trên máy, sẽ gửi khi có mạng");
+    };
+    const later = () => { dirty = true; setState("Đang gõ…"); clearTimeout(timer); timer = setTimeout(save, 800); };
+    ui.flush = save;
+    inputs().forEach(i => {
+      i.oninput = () => { const v = vnd(i.value); i.value = v ? money(v) : ""; recalc(); later(); };
+      i.addEventListener("blur", () => { if (dirty) save(); });
+      i.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); const all = inputs(), k = all.indexOf(i); (all[k + 1] || i).focus(); } });
+    });
+    enableDrag($("table.tree", root), (grp, ids) => reorderCats(grp, ids));
+    if (!st) return;   // chỉ xem
+    const fill = d => {
+      const di = planIncomes(d), dc = d.cats || {};
+      inputs().forEach(i => { const v = i.dataset.k === "inc" ? di[i.dataset.b] : dc[i.dataset.b]; i.value = v ? money(Math.round(v / 1000) * 1000) : ""; });
+      recalc();
+    };
+    const fillSave = (d, msg) => {
+      if (inputs().some(i => vnd(i.value)) && !confirm(`${monthLabel(ym)} đã có số kế hoạch. Ghi đè bằng số mới?`)) return;
+      fill(d); dirty = true; save(); toast(msg);
+    };
+    $("#b-copy", root).onclick = () => { const p = state.budgets[addMonths(ym, -1)]; if (!p) return toast("Tháng trước chưa có ngân sách"); fillSave(p, "Đã chép ngân sách tháng trước và lưu"); };
+    $("#b-avg", root).onclick = () => {
+      const p3 = actual([1, 2, 3].map(k => addMonths(ym, -k))), div = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v / 3]));
+      fillSave({ incomes: div(p3.inc), cats: div(p3.cat) }, "Đã điền theo thực tế TB 3 tháng và lưu");
+    };
+    $("#b-year", root).onclick = () => {
+      const d = read(), y = ym.slice(0, 4), map = {};
+      monthsBetween(ym, `${y}-12`).forEach(m => map[m] = d);
+      if (!confirm(`Ghi ngân sách này cho ${Object.keys(map).length} tháng, từ ${monthLabel(ym)} đến hết năm ${y}?`)) return;
+      clearTimeout(timer); dirty = false;
+      putBudgets(map).then(() => setState("Đã lưu lúc " + hhmm())).catch(warnErr("ngân sách"));
+      toast("Đã áp dụng đến hết năm"); render(true);
+    };
+    // ---- thêm / bỏ dòng ----
+    const gName = id => id === "THU" ? `Thu ${circNum(1)}` : `nhóm ${circLetter(id)} ${(s.groups.find(g => g.id === id) || {}).name || ""}`;
+    $$("[data-add]", root).forEach(btn => btn.onclick = () => {
+      const grp = btn.dataset.add, isThu = grp === "THU";
+      const name = (prompt(`Tên mục mới trong ${gName(grp)}:`) || "").trim(); if (!name) return;
+      save();
+      const list = (isThu ? s.incomeCats : s.cats).map(c => ({ ...c }));
+      const same = list.find(c => (isThu || c.g === grp) && norm(c.name) === norm(name));
+      if (same && same.active !== false) return toast(`Đã có mục "${same.name}"`);
+      let id;
+      if (same) { same.active = true; id = same.id; }
+      else { id = (isThu ? "i_" : "c_") + uid(); list.push(isThu ? { id, name, kw: [], active: true } : { id, g: grp, name, kw: [], active: true }); }
+      putSettings(isThu ? { incomeCats: list } : { cats: list }).catch(warnErr("danh mục"));
+      toast(same ? `Đã hiện lại mục "${same.name}"` : `Đã thêm mục "${name}"`);
+      render(true);
+      const ni = $(`[data-b="${id}"]`); if (ni) { ni.focus(); ni.scrollIntoView({ block: "nearest" }); }
+    });
+    $$("[data-del]", root).forEach(btn => btn.onclick = () => {
+      const k = btn.dataset.del.indexOf(":"), grp = btn.dataset.del.slice(0, k), id = btn.dataset.del.slice(k + 1), isThu = grp === "THU";
+      const c = (isThu ? s.incomeCats : s.cats).find(x => x.id === id); if (!c) return;
+      save();
+      const act = (isThu ? actual([ym]).inc : actual([ym]).cat)[id] || 0;
+      const valOf = bud => Number(isThu ? planIncomes(bud)[id] : (bud.cats || {})[id]) || 0;
+      const months = Object.keys(state.budgets).filter(m => m >= ym && valOf(state.budgets[m])).sort();
+      const wasOn = c.active !== false;
+      const msg = [`Bỏ dòng "${c.name}"?`, "", ...[
+        wasOn ? "• Mục được ẩn, không xoá: không còn hiện ở Ngân sách, Lập phiếu và tự gán sao kê." : "• Mục này đã ẩn từ trước.",
+        "• Giao dịch cũ của mục vẫn giữ; số liệu các tháng trước không đổi.",
+        act ? `• Lưu ý: ${monthLabel(ym)} đã có ${money(act)} đ thực tế ở mục này — vẫn tính trong Biến động và Báo cáo.` : "",
+        months.length ? `• Bỏ số kế hoạch của mục từ ${monthLabel(ym)} trở đi (${months.length} tháng).` : "",
+        "• Muốn dùng lại: bấm \"＋ Thêm mục\" và gõ đúng tên này, hoặc vào Cài đặt › Danh mục."].filter(Boolean)].join("\n");
+      if (!confirm(msg)) return;
+      if (months.length) {
+        const map = {};
+        months.forEach(m => {
+          const o = state.budgets[m], inc = { ...planIncomes(o) }, cats = { ...(o.cats || {}) };
+          if (isThu) delete inc[id]; else delete cats[id];
+          map[m] = { ...o, incomes: inc, cats, income: Object.values(inc).reduce((x, v) => x + (Number(v) || 0), 0) };
+        });
+        putBudgets(map).catch(warnErr("ngân sách"));
+      }
+      if (wasOn) {
+        const list = (isThu ? s.incomeCats : s.cats).map(x => x.id === id ? { ...x, active: false } : x);
+        putSettings(isThu ? { incomeCats: list } : { cats: list }).catch(warnErr("danh mục"));
+      }
+      toast(`Đã bỏ dòng "${c.name}"`);
+      render(true);
+    });
+    $("#b-gadd", root) && ($("#b-gadd", root).onclick = () => {
+      const name = (prompt("Tên nhóm (đầu mục chính) mới:") || "").trim(); if (!name) return;
+      save();
+      const groups = s.groups.map(g => ({ ...g })), used = new Set(groups.map(g => g.id));
+      let id = "A"; while (used.has(id)) id = String.fromCharCode(id.charCodeAt(0) + 1);
+      groups.push({ id, name, active: true });
+      putSettings({ groups }).catch(warnErr("danh mục"));
+      toast(`Đã thêm nhóm ${circLetter(id)} ${name} — bấm "＋ Thêm mục vào ${circLetter(id)}" để thêm dòng`);
+      render(true);
+      const nb = $(`[data-add="${id}"]`); if (nb) nb.scrollIntoView({ block: "center" });
+    });
   },
 };
 
@@ -567,7 +697,7 @@ PAGES["bao-cao"] = {
         <div class="toolrow" style="margin-bottom:12px"><div class="seg" id="pk" style="width:240px">${[["thang", "Tháng"], ["quy", "Quý"], ["nam", "Năm"]].map(([v, l]) => `<button data-v="${v}" class="${ui.pkind === v ? "on" : ""}">${l}</button>`).join("")}</div>${monthPicker()}</div>
         <p>Kỳ: <b>${P.label}</b> · Thu <b class="pos">${money(a.thu)}</b> · Chi <b>${money(a.chi)}</b> · Cân đối <b class="${a.thu - a.chi < 0 ? "neg" : "pos"}">${signed(a.thu - a.chi)}</b> · ${a.n} giao dịch</p>
         <label class="small" style="display:block;margin-bottom:14px"><input type="checkbox" id="r-detail"> Kèm bảng kê chi tiết từng giao dịch</label>
-        <div class="btns"><button class="btn primary" id="r-xl2">${svg("download")}Báo cáo nội bộ (Excel)</button><button class="btn" id="r-pdf">${svg("download")}Xuất báo cáo PDF</button><button class="btn" id="r-xlsx">${svg("download")}Xuất sổ giao dịch Excel</button></div>
+        <div class="btns btns-3"><button class="btn primary" id="r-xl2">${svg("download")}Báo cáo nội bộ (Excel)</button><button class="btn" id="r-pdf">${svg("download")}Xuất báo cáo PDF</button><button class="btn" id="r-xlsx">${svg("download")}Xuất sổ giao dịch Excel</button></div>
         <p class="muted small" style="margin-bottom:0">Báo cáo khổ A4 ngang theo mẫu: Kế hoạch, Thực tế, Chênh lệch (kèm % trên tổng thu) của kỳ và lũy kế từ đầu năm; biểu đồ thu và cân đối 12 tháng; cảnh báo bất thường và phần ký duyệt.</p>
       </div>`);
   },
@@ -613,6 +743,10 @@ PAGES["cai-dat"] = {
       return `<div class="grp-row"><label class="grp-name"><b>${circLetter(g.id)}</b><input data-gn="${g.id}" value="${esc(g.name)}" aria-label="Tên nhóm ${g.id}" ${dis}></label><button class="btn" data-gadd="${g.id}" ${dis}>${svg("plus")}Thêm mục</button><select class="select" data-ga="${g.id}" ${dis}><option value="1">Đang dùng</option><option value="0" ${g.active === false ? "selected" : ""}>Ẩn nhóm</option></select><button class="btn icon danger" data-gdel="${g.id}" title="${n ? "Chỉ xóa được nhóm không còn mục" : "Xóa nhóm"}" ${ed && !n ? "" : "disabled"}>×</button></div>` +
         s.cats.filter(c => c.g === g.id).map(c => `<div class="cat-row"><input class="input" data-cn="${c.id}" value="${esc(c.name)}" ${dis}><select class="select" data-cg="${c.id}" title="Chuyển sang nhóm khác" ${dis}>${gOpts(g.id)}</select><select class="select" data-ca="${c.id}" ${dis}><option value="1">Đang dùng</option><option value="0" ${c.active === false ? "selected" : ""}>Ẩn</option></select><button class="btn icon" data-kw="${c.id}" title="Từ khóa tự gán" ${dis}>${svg("gear")}</button></div>`).join("");
     }).join("");
+    // nguồn thu (1.9.1): sửa tên, ẩn / hiện lại, từ khóa — cùng lưới với danh mục chi
+    const incs = `<div class="grp-row"><label class="grp-name"><b>${circNum(1)}</b><input value="Thu" aria-label="Nguồn thu" disabled></label><button class="btn" data-iadd ${dis}>${svg("plus")}Thêm mục</button><span></span><span></span></div>` +
+      s.incomeCats.map(c => `<div class="cat-row"><input class="input" data-in="${c.id}" value="${esc(c.name)}" ${dis}><span></span><select class="select" data-ia="${c.id}" ${dis}><option value="1">Đang dùng</option><option value="0" ${c.active === false ? "selected" : ""}>Ẩn</option></select><button class="btn icon" data-ikw="${c.id}" title="Từ khóa tự gán" ${dis}>${svg("gear")}</button></div>`).join("") +
+      `<div class="grp-row"><label class="grp-name"><b>${circNum(2)}</b><input value="Chi" aria-label="Danh mục chi" disabled></label><span></span><span></span><span></span></div>`;
     const users = state.mode === "cloud" && can.users(role()) ? `<div class="card"><h2>Người dùng & phân quyền</h2><p class="muted small">Người mới đăng ký sẽ ở trạng thái "Chờ cấp quyền" cho đến khi viện chủ chọn quyền.</p>
       <div class="table-wrap"><table class="t"><thead><tr><th>Email</th><th>Tên</th><th>Quyền</th></tr></thead><tbody>${state.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.name || "")}</td><td><select class="select" data-role="${u.uid}" ${u.uid === state.me.uid ? "disabled" : ""}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div></div>` : "";
     return shell("Cài đặt", "", `<div class="stack">
@@ -628,11 +762,11 @@ PAGES["cai-dat"] = {
           <div class="field"><label>Số dư quỹ đầu năm ${y} (đ)</label><input class="input" id="s-open" inputmode="numeric" value="${s.opening?.[y] !== undefined && s.opening[y] !== "" ? money(s.opening[y]) : ""}" placeholder="${money(openingOf(Number(y)))} (tự tính)" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Ngưỡng cảnh báo (%)</label><input class="input" id="s-th" inputmode="numeric" value="${s.threshold}" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Chênh lệch tối thiểu để cảnh báo (đ)</label><input class="input" id="s-min" inputmode="numeric" value="${money(s.minDiff)}" ${ed ? "" : "disabled"}></div></div>
-        ${ed ? `<div class="btns" style="margin-top:12px"><button class="btn primary" id="s-save">Lưu thông tin</button></div>` : ""}</div>
-      <div class="card"><h2>Danh mục chi</h2><p class="muted small">Sửa tên nhóm (đầu mục chính) và tên mục, chuyển mục sang nhóm khác, ẩn nhóm/mục không dùng (dữ liệu cũ vẫn giữ). Nút bánh răng: từ khóa để app tự gán mục khi đọc sao kê. Sửa xong bấm Lưu danh mục.</p>${cats}
-        <div class="btns" style="margin-top:14px">${ed ? `<button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button>` : ""}<button class="btn" id="cat-xlsx-out">${svg("download")}Xuất Excel</button>${ed ? `<label class="btn" for="cat-xlsx-in">${svg("upload")}Nhập từ Excel</label><input type="file" id="cat-xlsx-in" accept=".xlsx,.xls,.csv" hidden><button class="btn primary" id="cat-save">Lưu danh mục</button>` : ""}</div></div>
+        ${ed ? `<p class="muted small" style="margin:10px 0 0"><span class="save-state" id="s-state">Tự động lưu khi gõ</span></p>` : ""}</div>
+      <div class="card"><h2>Danh mục thu chi</h2><p class="muted small">Sửa tên nhóm (đầu mục chính) và tên mục, chuyển mục sang nhóm khác, ẩn nhóm/mục không dùng (dữ liệu cũ vẫn giữ). Nút bánh răng: từ khóa để app tự gán mục khi đọc sao kê. Sửa xong bấm Lưu danh mục (rời trang khi chưa lưu, app sẽ hỏi).</p>${incs}${cats}
+        <div class="btns${ed ? " btns-4" : ""}" style="margin-top:14px">${ed ? `<button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button>` : ""}<button class="btn" id="cat-xlsx-out">${svg("download")}Xuất Excel</button>${ed ? `<label class="btn" for="cat-xlsx-in">${svg("upload")}Nhập từ Excel</label><input type="file" id="cat-xlsx-in" accept=".xlsx,.xls,.csv" hidden><button class="btn primary" id="cat-save">Lưu danh mục</button>` : ""}</div></div>
       ${users}
-      <div class="card"><h2>Dữ liệu</h2><div class="btns">
+      <div class="card"><h2>Dữ liệu</h2><div class="btns btns-4">
         <button class="btn" id="d-backup">Tải bản sao lưu (.json)</button>
         ${can.users(role()) ? `<label class="btn" for="d-restore">Khôi phục từ sao lưu</label><input type="file" id="d-restore" accept=".json" hidden>` : ""}
         ${state.mode === "local" ? `<button class="btn" id="d-sample">Tạo dữ liệu mẫu</button><button class="btn danger" id="d-wipe">Xóa dữ liệu dùng thử</button>` : ""}
@@ -645,23 +779,58 @@ PAGES["cai-dat"] = {
   },
   bind(root) {
     const s = state.settings;
-    $("#s-save", root) && ($("#s-save", root).onclick = async () => {
+    // ---- Thông tin chung: tự lưu khi gõ (1.9.1) ----
+    const sst = $("#s-state", root);
+    const setSt = (t, err = false) => { if (sst) { sst.textContent = t; sst.classList.toggle("err", err); } };
+    let infoTimer = null, infoDirty = false;
+    const saveInfo = () => {
+      clearTimeout(infoTimer); infoTimer = null;
+      if (!infoDirty || !sst) return;
+      infoDirty = false;
       const y = ui.ym.slice(0, 4), ov = $("#s-open", root).value.trim();
-      const opening = { ...(s.opening || {}) }; if (ov) opening[y] = vnd(ov); else delete opening[y];
-      await api.saveSettings({ org: $("#s-org", root).value.trim() || s.org, threshold: Math.max(1, parseInt($("#s-th", root).value) || 30), minDiff: vnd($("#s-min", root).value), opening });
-      toast("Đã lưu cài đặt");
+      const opening = { ...(state.settings.opening || {}) }; if (ov) opening[y] = vnd(ov); else delete opening[y];
+      setSt("Đang lưu…");
+      putSettings({ org: $("#s-org", root).value.trim() || state.settings.org, threshold: Math.max(1, parseInt($("#s-th", root).value) || 30), minDiff: vnd($("#s-min", root).value), opening })
+        .then(() => setSt("Đã lưu lúc " + hhmm())).catch(e => { setSt("Chưa lưu được — kiểm tra mạng", true); warnErr("thông tin chung")(e); });
+      if (!navigator.onLine) setSt("Đã lưu trên máy, sẽ gửi khi có mạng");
+    };
+    ["s-org", "s-open", "s-th", "s-min"].forEach(id => {
+      const i = $("#" + id, root); if (!i || i.disabled) return;
+      i.oninput = () => {
+        if (id === "s-open" || id === "s-min") { const v = vnd(i.value); i.value = i.value.trim() === "" ? "" : money(v); }
+        infoDirty = true; setSt("Đang gõ…"); clearTimeout(infoTimer); infoTimer = setTimeout(saveInfo, 800);
+      };
+      i.addEventListener("blur", () => { if (infoDirty) saveInfo(); });
     });
-    const cats = s.cats.map(c => ({ ...c })), groups = s.groups.map(g => ({ ...g }));
-    const saveCats = async msg => { await api.saveSettings({ cats, groups }); toast(msg); render(true); };
-    $$("[data-gn]", root).forEach(i => i.oninput = () => { groups.find(g => g.id === i.dataset.gn).name = i.value; });
-    $$("[data-ga]", root).forEach(i => i.onchange = () => { groups.find(g => g.id === i.dataset.ga).active = i.value === "1"; });
-    $$("[data-cn]", root).forEach(i => i.oninput = () => { cats.find(c => c.id === i.dataset.cn).name = i.value; });
-    $$("[data-ca]", root).forEach(i => i.onchange = () => { cats.find(c => c.id === i.dataset.ca).active = i.value === "1"; });
+    ui.flush = saveInfo;
+    // ---- Danh mục: giữ nút Lưu, rời trang khi chưa lưu thì hỏi ----
+    const cats = s.cats.map(c => ({ ...c })), groups = s.groups.map(g => ({ ...g })), incs = s.incomeCats.map(c => ({ ...c }));
+    const dirty = () => { ui.catDirty = true; };
+    const saveCats = msg => { ui.catDirty = false; putSettings({ cats, groups, incomeCats: incs }).catch(warnErr("danh mục")); toast(msg); render(true); };
+    const valid = () => !(groups.some(g => !g.name.trim()) || cats.some(c => !c.name.trim()) || incs.some(c => !c.name.trim()));
+    ui.onLeave = () => {
+      if (!ui.catDirty) return;
+      if (confirm("Danh mục có thay đổi chưa lưu.\n\nBấm OK để lưu, Huỷ để bỏ các thay đổi đó.")) {
+        if (!valid()) return toast("Chưa lưu danh mục: tên nhóm / tên mục bị để trống", 5000);
+        ui.catDirty = false; putSettings({ cats, groups, incomeCats: incs }).catch(warnErr("danh mục")); toast("Đã lưu danh mục");
+      }
+    };
+    $$("[data-gn]", root).forEach(i => i.oninput = () => { groups.find(g => g.id === i.dataset.gn).name = i.value; dirty(); });
+    $$("[data-ga]", root).forEach(i => i.onchange = () => { groups.find(g => g.id === i.dataset.ga).active = i.value === "1"; dirty(); });
+    $$("[data-cn]", root).forEach(i => i.oninput = () => { cats.find(c => c.id === i.dataset.cn).name = i.value; dirty(); });
+    $$("[data-ca]", root).forEach(i => i.onchange = () => { cats.find(c => c.id === i.dataset.ca).active = i.value === "1"; dirty(); });
+    $$("[data-in]", root).forEach(i => i.oninput = () => { incs.find(c => c.id === i.dataset.in).name = i.value; dirty(); });
+    $$("[data-ia]", root).forEach(i => i.onchange = () => { incs.find(c => c.id === i.dataset.ia).active = i.value === "1"; dirty(); });
     $$("[data-cg]", root).forEach(i => i.onchange = () => { const c = cats.find(x => x.id === i.dataset.cg); c.g = i.value; saveCats(`Đã chuyển "${c.name}" sang nhóm ${circLetter(i.value)}`); });
-    $$("[data-kw]", root).forEach(b => b.onclick = () => {
-      const c = cats.find(x => x.id === b.dataset.kw);
+    const kwEdit = c => {
       const v = prompt(`Từ khóa tự gán cho "${c.name}" (không dấu, cách nhau bằng dấu phẩy):`, (c.kw || []).join(", "));
-      if (v !== null) { c.kw = v.split(",").map(x => norm(x)).filter(Boolean); toast("Bấm Lưu danh mục để ghi"); }
+      if (v !== null) { c.kw = v.split(",").map(x => norm(x)).filter(Boolean); dirty(); toast("Bấm Lưu danh mục để ghi"); }
+    };
+    $$("[data-kw]", root).forEach(b => b.onclick = () => kwEdit(cats.find(x => x.id === b.dataset.kw)));
+    $$("[data-ikw]", root).forEach(b => b.onclick = () => kwEdit(incs.find(x => x.id === b.dataset.ikw)));
+    $$("[data-iadd]", root).forEach(b => b.onclick = () => {
+      const name = (prompt("Tên mục thu mới:") || "").trim(); if (!name) return;
+      incs.push({ id: "i_" + uid(), name, kw: [], active: true }); saveCats("Đã thêm mục thu " + name);
     });
     $$("[data-gadd]", root).forEach(b => b.onclick = () => {
       const name = (prompt(`Tên mục mới trong nhóm ${circLetter(b.dataset.gadd)}:`) || "").trim(); if (!name) return;
@@ -683,7 +852,7 @@ PAGES["cai-dat"] = {
     const ci = $("#cat-xlsx-in", root);
     ci && (ci.onchange = async () => { const f = ci.files[0]; ci.value = ""; if (f) await importCats(f); });
     $("#cat-save", root) && ($("#cat-save", root).onclick = () => {
-      if (groups.some(g => !g.name.trim()) || cats.some(c => !c.name.trim())) return toast("Tên nhóm và tên mục không được để trống");
+      if (!valid()) return toast("Tên nhóm và tên mục không được để trống");
       saveCats("Đã lưu danh mục");
     });
     $$("[data-role]", root).forEach(sel => sel.onchange = async () => { await api.setRole(sel.dataset.role, sel.value); toast("Đã cập nhật quyền"); });
