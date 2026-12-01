@@ -561,6 +561,7 @@ PAGES["ngan-sach"] = {
       <div class="card">
         <div class="card-head"><h2>${monthLabel(ui.ym)}</h2><span class="muted small">${ed ? `<span class="save-state" id="b-state">${state.budgets[ui.ym] ? "Đã lưu" : "Tự động lưu khi gõ"}</span> · ` : ""}Đơn vị: đồng</span></div>
         ${tools}
+        ${edCat ? `<p class="muted small" style="margin:0 0 8px">Bấm đúp vào tên mục hoặc tên nhóm để đổi tên (đổi ở mọi trang, mọi tháng).</p>` : ""}
         <div class="table-wrap">${htmlTable(withFund(makeRows({
           thuItems: incList.map(c => ({ id: c.id, name: lbl(c), row: { key: c.id, kind: "inc", v: bi[c.id], name: c.name } })), thuTotal: { sum: "thu" },
           groups: groups.map(({ g, items }) => ({ id: g.id, name: g.name + (on(g) ? "" : " (đã ẩn)"), items: items.map(c => ({ id: c.id, name: lbl(c, g), row: { key: c.id, kind: "cat", g: g.id, v: bc[c.id], name: c.name } })), total: { sum: g.id } })),
@@ -682,6 +683,28 @@ PAGES["ngan-sach"] = {
         putSettings(isThu ? { incomeCats: list } : { cats: list }).catch(warnErr("danh mục"));
       }
       toast(`Đã bỏ dòng "${c.name}"`);
+      render(true);
+    });
+    // đổi tên mục / nhóm bằng bấm đúp vào tên (1.9.3) — có hộp xác nhận
+    const tb = $("table.tree", root);
+    tb && tb.querySelector(".row-del, .add-row") && tb.addEventListener("dblclick", e => {
+      if (e.target.closest("input, button, .drag")) return;
+      const td = e.target.closest("td.nm"), tr = td && td.closest("tr"); if (!tr) return;
+      let kind, list, obj, where;
+      if (tr.dataset.gid) { kind = "groups"; list = s.groups.map(x => ({ ...x })); obj = list.find(x => x.id === tr.dataset.gid); where = `nhóm ${circLetter(tr.dataset.gid)}`; }
+      else if (tr.dataset.grp === "THU") { kind = "incomeCats"; list = s.incomeCats.map(x => ({ ...x })); obj = list.find(x => x.id === tr.dataset.id); where = "mục thu"; }
+      else if (tr.dataset.grp) { kind = "cats"; list = s.cats.map(x => ({ ...x })); obj = list.find(x => x.id === tr.dataset.id); where = `mục trong nhóm ${circLetter(tr.dataset.grp)}`; }
+      if (!obj) return;
+      e.preventDefault(); getSelection && getSelection().removeAllRanges();
+      const name = (prompt(`Tên mới cho ${where} "${obj.name}":`, obj.name) || "").trim();
+      if (!name || name === obj.name) return;
+      const peers = kind === "cats" ? list.filter(x => x.g === obj.g) : list;
+      if (peers.some(x => x !== obj && norm(x.name) === norm(name))) return toast(`Đã có "${name}" trong ${kind === "groups" ? "danh sách nhóm" : where.replace("mục ", "")}`, 4000);
+      if (!confirm(`Đổi tên "${obj.name}" thành "${name}"?\n\nTên mới hiện ở mọi trang (Giao dịch, Lập phiếu, Biến động, Báo cáo) và mọi tháng, kể cả tháng cũ. Số liệu vẫn giữ nguyên, gắn đúng mục.`)) return;
+      save();
+      const old = obj.name; obj.name = name;
+      putSettings({ [kind]: list }).catch(warnErr("danh mục"));
+      toast(`Đã đổi "${old}" thành "${name}"`);
       render(true);
     });
     // bỏ cả nhóm (1.9.2): ẩn nhóm như "Ẩn nhóm" ở Cài đặt, bỏ số KH các mục của nhóm từ tháng này trở đi

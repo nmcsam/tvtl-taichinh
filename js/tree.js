@@ -55,7 +55,7 @@ export function htmlTable(rows, heads, vals, { attrs = () => "", drag = false, d
       : del && r.t === "head" && r.gid ? `<button class="row-del" data-gdel="${esc(r.gid)}" title="Bỏ cả nhóm này (ẩn nhóm)" aria-label="Bỏ nhóm ${esc(r.label)}">✕</button>` : "";
     tds += `<td colspan="${GUT - r.d + 1}" class="nm${r.d >= 1 ? " gl" : ""}${x ? " has-del" : ""}">${handle}${esc(r.label)}${x}</td>`;
     tds += r.row !== undefined ? vals(r.row, r) : '<td class="num"></td>'.repeat(n);
-    h += `<tr class="${cls}" ${r.grp ? `data-grp="${r.grp}" data-id="${r.id}"` : ""} ${attrs(r)}>${tds}</tr>`;
+    h += `<tr class="${cls}" ${r.grp ? `data-grp="${r.grp}" data-id="${r.id}"` : ""} ${r.gid ? `data-gid="${r.gid}"` : ""} ${attrs(r)}>${tds}</tr>`;
   });
   return h + "</tbody></table>";
 }
