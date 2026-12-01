@@ -249,3 +249,28 @@ table.t td.box::before { content: ""; position: absolute; left: 16px; top: 0; bo
 table.t tr.grp2 + tr td.box::after { content: ""; position: absolute; left: 16px; right: 0; top: -1px; border-top: 1px solid #b9ab92; }
 table.t tr.sub td.right { text-align: right; }
 table.t tr.sub td { border-top: 1px solid #b9ab92; }
+
+/* ---------- bảng kiểu sổ sách (Biến động, Ngân sách) ----------
+   Cột lề trái (gut) rộng đúng bằng chiều cao dòng (--rh). Khung trong bao quanh các mục,
+   đường kẻ dọc giữa mọi cột số, đường ngang ở đầu/cuối mỗi khung và dưới dòng Tổng. */
+table.blk { --rh: 1.95em; --bl: #a8977a; border-collapse: collapse; border: 1px solid var(--bl); width: 100%; }
+table.blk th, table.blk td { height: var(--rh); padding: 0 10px; border: 0; line-height: 1.2; white-space: nowrap; vertical-align: middle; }
+table.blk th { position: static; background: #f3eadb; border-bottom: 1px solid var(--bl); }
+table.blk th + th, table.blk td.num, table.blk td.bv { border-left: 1px solid var(--bl); }
+table.blk td.gut { width: var(--rh); min-width: var(--rh); max-width: var(--rh); padding: 0; }
+table.blk td.b-in { border-left: 1px solid var(--bl); padding-left: 8px; }
+table.blk tr.b-head td, table.blk tr.b-sec td { font-weight: 700; background: var(--surface); }
+table.blk tr.b-head td.b-hname, table.blk tr.b-sec td.b-hname { padding-left: 6px; position: relative; }
+table.blk tr.b-head td.b-hname::after { content: ""; position: absolute; left: var(--rh); right: 0; bottom: 0; border-bottom: 1px solid var(--bl); }
+table.blk tr.b-head td.bv { border-bottom: 1px solid var(--bl); }
+table.blk tr.b-head, table.blk tr.b-sec { border-top: 1px solid var(--bl); }
+table.blk tr.b-sec { border-bottom: 1px solid var(--bl); }
+table.blk tr.b-last td.b-in, table.blk tr.b-last td.num, table.blk tr.b-last td.bv { border-bottom: 1px solid var(--bl); }
+table.blk tr.b-item td { background: #fff; }
+table.blk tr.b-total td { font-weight: 700; border-bottom: 1px solid var(--bl); background: var(--surface); }
+table.blk tr.b-total td.b-tname { text-align: right; }
+table.blk tr.b-sectotal { border-top: 1px solid var(--bl); }
+table.blk tr.b-final td { background: #f3eadb; border-bottom: 2px solid var(--bl); }
+table.blk tr.click:hover td { background: #fbf6ec; }
+table.blk td.inp { padding: 0 4px; }
+table.blk td.inp .input { height: calc(var(--rh) - 6px); }
