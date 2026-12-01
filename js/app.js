@@ -19,6 +19,7 @@ const I = {
   left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', download: '<path d="M12 4v12"/><path d="M7 11l5 5 5-5"/><path d="M4 20h16"/>',
 };
+const circ = id => `<span class="circ">${esc(id)}</span>`;
 const svg = (k, cls = "") => `<svg viewBox="0 0 24 24" class="${cls}" aria-hidden="true">${I[k]}</svg>`;
 
 const NAV = [
@@ -104,7 +105,7 @@ function shell(title, tools, body, actions = "") {
       ${navHtml}<div class="spacer"></div><div class="who">${esc(state.me?.name || "")}<br>${esc(ROLES[role()] || "")}<br><button class="ver-link" data-ver>Phiên bản ${APP_VERSION}</button></div></nav>
     <main class="main">
       ${state.mode === "local" ? `<div class="demo-banner">Chế độ dùng thử: dữ liệu chỉ lưu trên trình duyệt của máy này. Cấu hình Firebase để dùng chung nhiều người (xem HUONG-DAN).</div>` : ""}
-      <div class="topbar"><h1>${title}</h1>${tools || ""}<span class="tb-spacer"></span>${actions ? `<div class="tb-actions">${actions}</div>` : ""}<div class="aa-wrap"><button class="btn icon aa-btn" id="aa" title="Cỡ chữ trang này" aria-label="Cỡ chữ trang này">Aa</button><div class="aa-pop hidden" id="aa-pop"><span class="small muted">Cỡ chữ trang này</span><div class="aa-row"><button class="btn" data-aa="-1">A−</button><button class="btn" data-aa="0">${Math.round(pageScale() * 100)}%</button><button class="btn" data-aa="1">A+</button></div></div></div></div>
+      <div class="topbar">${ui.back && route() !== ui.back.route ? `<button class="btn icon" id="go-back" title="Quay lại" aria-label="Quay lại">${svg("left")}</button>` : ""}<h1>${title}</h1>${tools || ""}<span class="tb-spacer"></span>${actions ? `<div class="tb-actions">${actions}</div>` : ""}<div class="aa-wrap"><button class="btn icon aa-btn" id="aa" title="Cỡ chữ trang này" aria-label="Cỡ chữ trang này">Aa</button><div class="aa-pop hidden" id="aa-pop"><span class="small muted">Cỡ chữ trang này</span><div class="aa-row"><button class="btn" data-aa="-1">A−</button><button class="btn" data-aa="0">${Math.round(pageScale() * 100)}%</button><button class="btn" data-aa="1">A+</button></div></div></div></div>
       ${body}
     </main>
     <nav class="bottom-nav">${bottom}</nav></div>`;
@@ -129,15 +130,18 @@ function render(live = false) {
   ui.charts.forEach(c => c.destroy()); ui.charts = [];
   applyPrefs();
   const r = route();
+  if (ui.back && r !== "giao-dich" && r !== ui.back.route) ui.back = null;
   const page = PAGES[r === "nhap-lieu" ? "giao-dich" : r] || PAGES["tong-quan"];
   const y = live ? scrollY : 0;
   const keepFocus = live && document.activeElement && document.activeElement.id;
   $("#app").innerHTML = page.html();
   bindMonthPicker($("#app"));
   bindAa($("#app"));
+  const gb = $("#go-back"); if (gb) gb.onclick = () => { const b = ui.back; ui.back = null; ui.f.cat = ""; ui.restoreY = b.y || 0; location.hash = "#/" + b.route; };
   $$("[data-ver]").forEach(b => b.onclick = checkUpdate);
   page.bind && page.bind($("#app"));
   if (live) { scrollTo(0, y); if (keepFocus && $("#" + keepFocus)) { const el = $("#" + keepFocus); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); } }
+  else if (ui.restoreY != null) { const ry = ui.restoreY; ui.restoreY = null; requestAnimationFrame(() => scrollTo(0, ry)); }
   else scrollTo(0, 0);
 }
 
@@ -438,11 +442,13 @@ PAGES["bien-dong"] = {
     const u = { thang: "Tháng", quy: "Quý", nam: "Năm" }[ui.pkind];
     const cell = (v, fl) => `<td class="num ${fl === "neg" ? "hl-neg" : fl === "pos" ? "hl-pos" : ""}">${v}</td>`;
     const rows = V.rows.map(r => {
-      if (r.kind === "grp" || r.kind === "grp2") return `<tr class="grp"><td class="sticky" colspan="1">${esc(r.name)}</td><td colspan="7"></td></tr>`;
+      if (r.kind === "grp") return `<tr class="grp"><td class="sticky">${esc(r.name)}</td><td colspan="7"></td></tr>`;
+      if (r.kind === "grp2") return `<tr class="grp2"><td class="sticky">${circ(r.g)}. ${esc(r.gname)}</td><td colspan="7"></td></tr>`;
       const cls = r.kind === "cat" ? "" : r.kind === "sub" ? "sub" : "total";
       const link = r.kind === "cat" && ui.pkind === "thang" ? `data-cat="${r.id}"` : "";
       const neg = v => v < 0 ? `<span class="neg">${signed(v)}</span>` : r.kind === "bal" ? signed(v) : money(v);
-      return `<tr class="${cls} ${link ? "click" : ""}" ${link}><td class="sticky ${r.kind === "cat" ? "indent" : ""}">${esc(r.name)}</td>
+      const nameCell = r.kind === "sub" ? `<td class="sticky right">Tổng ${circ(r.g)}</td>` : `<td class="sticky ${r.kind === "cat" ? (r.g ? "box" : "indent") : ""}">${esc(r.name)}</td>`;
+      return `<tr class="${cls} ${link ? "click" : ""}" ${link}>${nameCell}
         <td class="num">${neg(r.prev)}</td><td class="num"><b>${neg(r.cur)}</b></td>${cell(pctStr(r.dPct), r.flagCur)}<td class="num">${neg(r.next)}</td><td class="num">${neg(r.lkPlan)}</td><td class="num">${neg(r.lkAct)}</td>${cell(r.lkPct === null ? "—" : pctStr(r.lkPct), r.flagLk)}</tr>`;
     }).join("");
     const tools = `<div class="seg" id="pk" style="width:240px">${[["thang", "Tháng"], ["quy", "Quý"], ["nam", "Năm"]].map(([v, l]) => `<button data-v="${v}" class="${ui.pkind === v ? "on" : ""}">${l}</button>`).join("")}</div>${monthPicker()}`;
@@ -450,7 +456,7 @@ PAGES["bien-dong"] = {
       <div class="card"><h2>Cảnh báo bất thường · ${P.label}</h2>${alertsHtml(al)}</div>
       <div class="card" style="margin-top:var(--gap)">
         <div class="card-head"><h2>Bảng biến động · ${P.label}</h2><span class="muted small">Đơn vị: đồng · lũy kế từ đầu năm · ngưỡng ±${state.settings.threshold}%</span></div>
-        <div class="row" style="max-width:${can.settings(role()) ? 520 : 260}px;margin-bottom:12px"><button class="btn" id="bd-out">${svg("download")}Xuất đầu mục ra Excel</button>${can.settings(role()) ? `<label class="btn" for="bd-in">${svg("upload")}Nhập đầu mục từ Excel</label><input type="file" id="bd-in" accept=".xlsx,.xls,.csv" hidden>` : ""}</div>
+        <div class="btns" style="margin-bottom:10px"><button class="btn sm" id="bd-out">${svg("download")}Xuất Excel</button>${can.settings(role()) ? `<label class="btn sm" for="bd-in">${svg("upload")}Nhập Excel</label><input type="file" id="bd-in" accept=".xlsx,.xls,.csv" hidden>` : ""}</div>
         ${!V.hasPlan ? `<p class="muted small">Chưa có ngân sách kế hoạch nên các cột KH để trống. <a href="#/ngan-sach">Lập ngân sách</a></p>` : ""}
         <div class="table-wrap"><table class="t var-table"><thead><tr><th class="sticky">Mục</th><th class="num">${u} trước</th><th class="num">${u} này</th><th class="num">±%</th><th class="num">${u} sau (KH)</th><th class="num">Lũy kế KH</th><th class="num">Lũy kế TT</th><th class="num">±% LK</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
@@ -461,7 +467,7 @@ PAGES["bien-dong"] = {
     $$("#pk button", root).forEach(b => b.onclick = () => { ui.pkind = b.dataset.v; render(); });
     $("#bd-out", root).onclick = () => exportCats(periodOf(ui.pkind, ui.ym));
     const bi = $("#bd-in", root); bi && (bi.onchange = async () => { const f = bi.files[0]; bi.value = ""; if (f) await importCats(f); });
-    $$("tr[data-cat]", root).forEach(tr => tr.onclick = () => { ui.f = { type: "", cat: tr.dataset.cat, status: "", q: "" }; location.hash = "#/giao-dich"; });
+    $$("tr[data-cat]", root).forEach(tr => tr.onclick = () => { ui.f = { type: "", cat: tr.dataset.cat, status: "", q: "" }; ui.back = { route: "bien-dong", y: scrollY }; location.hash = "#/giao-dich"; });
   },
 };
 
@@ -476,16 +482,19 @@ PAGES["ngan-sach"] = {
     return shell("Ngân sách kế hoạch", monthPicker(), `
       <div class="card">
         <div class="card-head"><h2>${monthLabel(ui.ym)}</h2><span class="muted small">Kế hoạch thu ${money(b.income)} · hạn mức chi ${money(total)} · dự kiến ${signed((Number(b.income) || 0) - total)}</span></div>
-        ${ed ? `<div class="row wrap" style="margin-bottom:14px"><button class="btn" id="b-copy">Chép từ tháng trước</button><button class="btn" id="b-avg">Theo thực tế TB 3 tháng</button><button class="btn" id="b-year">Áp dụng đến hết năm</button><button class="btn primary" id="b-save">Lưu ngân sách</button></div>` : ""}
+        ${ed ? `<div class="btns" style="margin-bottom:12px"><button class="btn" id="b-copy">Chép từ tháng trước</button><button class="btn" id="b-avg">Theo thực tế TB 3 tháng</button><button class="btn" id="b-year">Áp dụng đến hết năm</button><button class="btn primary" id="b-save">Lưu ngân sách</button></div>` : ""}
         <div class="table-wrap"><table class="t"><thead><tr><th class="sticky">Mục</th><th class="num">Kế hoạch tháng</th><th class="num">Thực tế tháng này</th><th class="num">TB 3 tháng trước</th></tr></thead><tbody>
           <tr class="grp"><td class="sticky">THU</td><td></td><td></td><td></td></tr>
           <tr><td class="sticky indent">Thu cúng dường dự kiến</td>${inputCell("income", b.income)}<td class="num">${money(a.thu)}</td><td class="num">${money(p3.thu / 3)}</td></tr>
           <tr class="grp"><td class="sticky">CHI</td><td></td><td></td><td></td></tr>
-          ${s.groups.filter(g => g.active !== false).map(g => `<tr class="grp"><td class="sticky">${g.id}. ${esc(g.name)}</td><td></td><td></td><td></td></tr>` + s.cats.filter(c => c.g === g.id && c.active !== false).map(c => `<tr><td class="sticky indent">${esc(c.name)}</td>${inputCell(c.id, (b.cats || {})[c.id])}<td class="num">${money(a.cat[c.id] || 0)}</td><td class="num">${money((p3.cat[c.id] || 0) / 3)}</td></tr>`).join("")).join("")}
+          ${s.groups.filter(g => g.active !== false).map(g => { const cs = s.cats.filter(c => c.g === g.id && c.active !== false); const sum = f => cs.reduce((x, c) => x + f(c), 0);
+            return `<tr class="grp2"><td class="sticky">${circ(g.id)}. ${esc(g.name)}</td><td></td><td></td><td></td></tr>` + cs.map(c => `<tr><td class="sticky box">${esc(c.name)}</td>${inputCell(c.id, (b.cats || {})[c.id]).replace("data-b=", `data-g="${g.id}" data-b=`)}<td class="num">${money(a.cat[c.id] || 0)}</td><td class="num">${money((p3.cat[c.id] || 0) / 3)}</td></tr>`).join("") +
+            `<tr class="sub"><td class="sticky right">Tổng ${circ(g.id)}</td><td class="num" data-gsum="${g.id}">${money(sum(c => Number((b.cats || {})[c.id]) || 0))}</td><td class="num">${money(sum(c => a.cat[c.id] || 0))}</td><td class="num">${money(sum(c => (p3.cat[c.id] || 0) / 3))}</td></tr>`; }).join("")}
         </tbody></table></div></div>`);
   },
   bind(root) {
-    $$("[data-b]", root).forEach(i => i.oninput = () => { const v = parseAmount(i.value); i.value = v ? money(v) : ""; });
+    $$("[data-b]", root).forEach(i => i.oninput = () => { const v = parseAmount(i.value); i.value = v ? money(v) : "";
+      const g = i.dataset.g; if (g) { const t = $(`[data-gsum="${g}"]`, root); if (t) t.textContent = money($$(`[data-g="${g}"]`, root).reduce((x, e) => x + parseAmount(e.value), 0)); } });
     if (!$("#b-save", root)) return;
     const read = () => { const out = { income: 0, cats: {} }; $$("[data-b]", root).forEach(i => { const v = parseAmount(i.value); if (i.dataset.b === "income") out.income = v; else if (v) out.cats[i.dataset.b] = v; }); return out; };
     const fill = d => { $$("[data-b]", root).forEach(i => { const v = i.dataset.b === "income" ? d.income : (d.cats || {})[i.dataset.b]; i.value = v ? money(Math.round(v / 1000) * 1000) : ""; }); };
@@ -508,10 +517,10 @@ PAGES["bao-cao"] = {
     return shell("Báo cáo thu chi", "", `
       <div class="card" style="max-width:760px">
         <h2>Chọn kỳ báo cáo</h2>
-        <div class="row" style="margin-bottom:12px"><div class="seg" id="pk">${[["thang", "Tháng"], ["quy", "Quý"], ["nam", "Năm"]].map(([v, l]) => `<button data-v="${v}" class="${ui.pkind === v ? "on" : ""}">${l}</button>`).join("")}</div>${monthPicker()}</div>
+        <div class="toolrow" style="margin-bottom:12px"><div class="seg" id="pk" style="width:240px">${[["thang", "Tháng"], ["quy", "Quý"], ["nam", "Năm"]].map(([v, l]) => `<button data-v="${v}" class="${ui.pkind === v ? "on" : ""}">${l}</button>`).join("")}</div>${monthPicker()}</div>
         <p>Kỳ: <b>${P.label}</b> · Thu <b class="pos">${money(a.thu)}</b> · Chi <b>${money(a.chi)}</b> · Cân đối <b class="${a.thu - a.chi < 0 ? "neg" : "pos"}">${signed(a.thu - a.chi)}</b> · ${a.n} giao dịch</p>
         <label class="small" style="display:block;margin-bottom:14px"><input type="checkbox" id="r-detail"> Kèm bảng kê chi tiết từng giao dịch</label>
-        <div class="row"><button class="btn primary" id="r-pdf">${svg("download")}Xuất báo cáo PDF</button><button class="btn" id="r-xlsx">${svg("download")}Xuất sổ giao dịch Excel</button></div>
+        <div class="btns"><button class="btn primary" id="r-pdf">${svg("download")}Xuất báo cáo PDF</button><button class="btn" id="r-xlsx">${svg("download")}Xuất sổ giao dịch Excel</button></div>
         <p class="muted small" style="margin-bottom:0">Báo cáo khổ A4 ngang theo mẫu: Kế hoạch, Thực tế, Chênh lệch (kèm % trên tổng thu) của kỳ và lũy kế từ đầu năm; biểu đồ thu và cân đối 12 tháng; cảnh báo bất thường và phần ký duyệt.</p>
       </div>`);
   },
@@ -561,17 +570,17 @@ PAGES["cai-dat"] = {
           <div class="field"><label>Màu chủ đạo</label><div class="swatches" id="ui-accent">${Object.entries(UI_ACCENTS).map(([k2, v]) => `<button data-v="${k2}" class="${prefs.accent === k2 ? "on" : ""}" title="${v[0]}" style="--c:${v[1]}"></button>`).join("")}</div></div>
           <div class="field"><label>Nền</label><div class="swatches" id="ui-bg">${Object.entries(UI_BGS).map(([k2, v]) => `<button data-v="${k2}" class="${prefs.bg === k2 ? "on" : ""}" title="${v[0]}" style="--c:${v[1]}"></button>`).join("")}</div></div>
         </div>
-        <div class="row" style="margin-top:12px;max-width:520px"><button class="btn" id="ui-reset">Mặc định</button><button class="btn" id="ui-pages">Bỏ cỡ chữ riêng các trang</button></div></div>
+        <div class="btns" style="margin-top:12px"><button class="btn" id="ui-reset">Mặc định</button><button class="btn" id="ui-pages">Bỏ cỡ chữ riêng các trang</button></div></div>
       <div class="card"><h2>Thông tin chung</h2>
         <div class="row wrap"><div class="field"><label>Tên đơn vị (in trên báo cáo)</label><input class="input" id="s-org" value="${esc(s.org)}" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Số dư quỹ đầu năm ${y} (đ)</label><input class="input" id="s-open" inputmode="numeric" value="${s.opening?.[y] !== undefined && s.opening[y] !== "" ? money(s.opening[y]) : ""}" placeholder="${money(openingOf(Number(y)))} (tự tính)" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Ngưỡng cảnh báo (%)</label><input class="input" id="s-th" inputmode="numeric" value="${s.threshold}" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Chênh lệch tối thiểu để cảnh báo (đ)</label><input class="input" id="s-min" inputmode="numeric" value="${money(s.minDiff)}" ${ed ? "" : "disabled"}></div></div>
-        ${ed ? `<div class="row" style="margin-top:14px;max-width:240px"><button class="btn primary" id="s-save">Lưu</button></div>` : ""}</div>
+        ${ed ? `<div class="btns" style="margin-top:12px"><button class="btn primary" id="s-save">Lưu thông tin</button></div>` : ""}</div>
       <div class="card"><h2>Danh mục chi</h2><p class="muted small">Sửa tên nhóm (đầu mục chính) và tên mục, chuyển mục sang nhóm khác, ẩn nhóm/mục không dùng (dữ liệu cũ vẫn giữ). Nút bánh răng: từ khóa để app tự gán mục khi đọc sao kê. Sửa xong bấm Lưu danh mục.</p>${cats}
-        <div class="row wrap" style="margin-top:16px">${ed ? `<button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button>` : ""}<button class="btn" id="cat-xlsx-out">${svg("download")}Xuất Excel</button>${ed ? `<label class="btn" for="cat-xlsx-in">${svg("upload")}Nhập từ Excel</label><input type="file" id="cat-xlsx-in" accept=".xlsx,.xls,.csv" hidden><button class="btn primary" id="cat-save">Lưu danh mục</button>` : ""}</div></div>
+        <div class="btns" style="margin-top:14px">${ed ? `<button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button>` : ""}<button class="btn" id="cat-xlsx-out">${svg("download")}Xuất Excel</button>${ed ? `<label class="btn" for="cat-xlsx-in">${svg("upload")}Nhập từ Excel</label><input type="file" id="cat-xlsx-in" accept=".xlsx,.xls,.csv" hidden><button class="btn primary" id="cat-save">Lưu danh mục</button>` : ""}</div></div>
       ${users}
-      <div class="card"><h2>Dữ liệu</h2><div class="row wrap">
+      <div class="card"><h2>Dữ liệu</h2><div class="btns">
         <button class="btn" id="d-backup">Tải bản sao lưu (.json)</button>
         ${can.users(role()) ? `<label class="btn" for="d-restore">Khôi phục từ sao lưu</label><input type="file" id="d-restore" accept=".json" hidden>` : ""}
         ${state.mode === "local" ? `<button class="btn" id="d-sample">Tạo dữ liệu mẫu</button><button class="btn danger" id="d-wipe">Xóa dữ liệu dùng thử</button>` : ""}
@@ -579,7 +588,7 @@ PAGES["cai-dat"] = {
       <div class="card"><h2>Tài khoản & cài đặt app</h2>
         <p>${esc(state.me.name || "")} · ${esc(state.me.email || "")} · <span class="badge acc">${esc(ROLES[role()])}</span></p><p>Phiên bản app: <b>${APP_VERSION}</b></p>
         <p class="muted small">Cài lên điện thoại: Android (Chrome) bấm ⋮ → "Thêm vào màn hình chính". iPhone (Safari) bấm nút Chia sẻ → "Thêm vào MH chính". Máy tính (Chrome/Edge) bấm biểu tượng cài đặt trên thanh địa chỉ.</p>
-        <div class="row wrap"><button class="btn" data-ver>Kiểm tra cập nhật</button>${deferredInstall ? `<button class="btn primary" id="a-install">Cài app lên máy này</button>` : ""}${state.mode === "cloud" ? `<button class="btn" id="a-out">Đăng xuất</button>` : ""}</div></div>
+        <div class="btns"><button class="btn" data-ver>Kiểm tra cập nhật</button>${deferredInstall ? `<button class="btn primary" id="a-install">Cài app lên máy này</button>` : ""}${state.mode === "cloud" ? `<button class="btn" id="a-out">Đăng xuất</button>` : ""}</div></div>
     </div>`);
   },
   bind(root) {
