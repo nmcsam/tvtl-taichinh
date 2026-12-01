@@ -2,6 +2,7 @@
 import { state } from "./store.js";
 import { alerts, actual, plan, balanceAfter, openingOf, catName } from "./analysis.js";
 import { money, dmy, lastDay, addMonths, ymOf, pad, monthsBetween, circLetter } from "./util.js";
+import { makeRows, lineSpec, GUT } from "./tree.js";
 
 export const MARGIN = { top: 15, right: 15, bottom: 15, left: 15 }; // mm, lề đều 4 phía
 const INK = [43, 33, 24], MUTED = [116, 101, 90], LINE = [190, 180, 160], HEAD = [31, 104, 134], SUB = [238, 243, 246], TOTAL = [221, 233, 239], RED = [204, 0, 0];
@@ -31,27 +32,21 @@ export function buildRows(period) {
   const s = state.settings, ms = period.months, last = ms[ms.length - 1], y = Number(last.slice(0, 4));
   const lkMs = monthsBetween(`${y}-01`, last);
   const A = actual(ms), P = plan(ms), LA = actual(lkMs), LP = plan(lkMs);
-  const rows = [];
-  rows.push(line("Tổng thu (cúng dường)", "head", P.thu, A.thu, LP.thu, LA.thu));
-  s.incomeCats.forEach((c, i) => {
-    const kh = c.id === "cung_duong" ? P.thu : 0, lkh = c.id === "cung_duong" ? LP.thu : 0;
-    const tt = A.inc[c.id] || 0, ltt = LA.inc[c.id] || 0;
-    if (kh || tt || lkh || ltt) rows.push(line(`${i + 1}. ${c.name}`, "item", kh, tt, lkh, ltt));
-  });
+  const v = (kh, tt, lkh, ltt) => ({ kh, tt, lkh, ltt });
+  const nz = x => x.kh || x.tt || x.lkh || x.ltt;
+  const thuItems = s.incomeCats.map(c => ({ id: c.id, name: c.name, row: v(c.id === "cung_duong" ? P.thu : 0, A.inc[c.id] || 0, c.id === "cung_duong" ? LP.thu : 0, LA.inc[c.id] || 0) })).filter(x => nz(x.row) || x.id === "cung_duong");
+  const groups = [];
   for (const g of s.groups) {
-    const cats = s.cats.filter(c => c.g === g.id);
-    const items = cats.map(c => line(c.name, "item", P.cat[c.id] || 0, A.cat[c.id] || 0, LP.cat[c.id] || 0, LA.cat[c.id] || 0)).filter(r => r.kh || r.tt || r.lkh || r.ltt);
+    const items = s.cats.filter(c => c.g === g.id).map(c => ({ id: c.id, name: c.name, row: v(P.cat[c.id] || 0, A.cat[c.id] || 0, LP.cat[c.id] || 0, LA.cat[c.id] || 0) })).filter(x => nz(x.row));
     if (!items.length && g.active === false) continue;
-    items.forEach((r, i) => { r.name = `${i + 1}. ${r.name}`; rows.push(r); });
-    const sum = f => items.reduce((a, r) => a + r[f], 0);
-    rows.push(line(`Tổng ${circLetter(g.id)} ${g.name}`, "sub", sum("kh"), sum("tt"), sum("lkh"), sum("ltt")));
+    const sum = f => items.reduce((a, x) => a + x.row[f], 0);
+    groups.push({ id: g.id, name: g.name, items, total: v(sum("kh"), sum("tt"), sum("lkh"), sum("ltt")) });
   }
-  rows.push(line("Tổng chi", "total", P.chi, A.chi, LP.chi, LA.chi));
-  rows.push(line("Cân đối thu chi (dư +, thâm −)", "total", P.thu - P.chi, A.thu - A.chi, LP.thu - LP.chi, LA.thu - LA.chi));
+  const rows = makeRows({ thuItems, thuTotal: v(P.thu, A.thu, LP.thu, LA.thu), groups, chiTotal: v(P.chi, A.chi, LP.chi, LA.chi), bal: v(P.thu - P.chi, A.thu - A.chi, LP.thu - LP.chi, LA.thu - LA.chi) });
   const openK = balanceAfter(addMonths(ms[0], -1)), openY = openingOf(y);
   const openKy = ms[0].endsWith("-01") ? openY : openK;
-  rows.push(line("Số dư quỹ đầu kỳ", "bal", openKy, openKy, openY, openY));
-  rows.push(line("Số dư quỹ cuối kỳ", "bal", openKy + P.thu - P.chi, balanceAfter(last), openY + LP.thu - LP.chi, balanceAfter(last)));
+  rows.push({ t: "total", d: 0, label: "Số dư quỹ đầu kỳ", row: v(openKy, openKy, openY, openY), bal: true });
+  rows.push({ t: "total", d: 0, label: "Số dư quỹ cuối kỳ", row: v(openKy + P.thu - P.chi, balanceAfter(last), openY + LP.thu - LP.chi, balanceAfter(last)), bal: true });
   return { rows, base: { kh: P.thu, tt: A.thu, lkh: LP.thu, ltt: LA.thu }, hasPlan: P.has || LP.has };
 }
 
@@ -73,51 +68,67 @@ export async function buildReport(period, opts = {}) {
   doc.setFont("EBG", "normal"); doc.setFontSize(9.5); doc.setTextColor(...MUTED);
   doc.text(`${period.label} (từ ${dmy(ms[0] + "-01")} đến ${dmy(`${last}-${pad(lastDay(last))}`)}) · Đơn vị: nghìn đồng · Lập ngày ${dmy(new Date().toISOString().slice(0, 10))}`, R, MARGIN.top + 4, { align: "right" });
 
-  // ---- bảng chính ----
+  // ---- bảng chính: sổ sách nhiều tầng, vẽ tay để kẻ đúng khung ----
   const { rows, base } = buildRows(period);
   const pc = (v, b) => b ? v / b * 100 : null;
-  const cell = (v, b) => [fmtN(k(v)), pc(v, b) === null ? "" : fmtP(pc(v, b))];
-  const diff = (tt, kh, btt, bkh) => {
-    const d = k(tt) - k(kh), pT = pc(tt, btt), pK = pc(kh, bkh);
-    const dp = pT !== null && pK !== null ? pT - pK : null;
-    return [d < 0 ? TRI + fmtN(-d) : fmtN(d), dp === null ? "" : dp < -0.05 ? TRI + fmtP(-dp) : fmtP(dp)];
+  const cellsOf = r => {
+    const x = r.row, cell = (v, b) => [fmtN(k(v)), r.bal || pc(v, b) === null ? "" : fmtP(pc(v, b))];
+    const diff = (tt, kh, btt, bkh) => {
+      const d = k(tt) - k(kh), pT = pc(tt, btt), pK = pc(kh, bkh);
+      const dp = !r.bal && pT !== null && pK !== null ? pT - pK : null;
+      return [d < 0 ? TRI + fmtN(-d) : fmtN(d), dp === null ? "" : dp < -0.05 ? TRI + fmtP(-dp) : fmtP(dp)];
+    };
+    return [...cell(x.kh, base.kh), ...cell(x.tt, base.tt), ...diff(x.tt, x.kh, base.tt, base.kh), ...cell(x.lkh, base.lkh), ...cell(x.ltt, base.ltt), ...diff(x.ltt, x.lkh, base.ltt, base.lkh)];
   };
-  const body = rows.map(r => {
-    const isBal = r.kind === "bal";
-    return [r.name,
-      ...(isBal ? [fmtN(k(r.kh)), "", fmtN(k(r.tt)), ""] : [...cell(r.kh, base.kh), ...cell(r.tt, base.tt)]),
-      ...(isBal ? [diff(r.tt, r.kh, 0, 0)[0], ""] : diff(r.tt, r.kh, base.tt, base.kh)),
-      ...(isBal ? [fmtN(k(r.lkh)), "", fmtN(k(r.ltt)), ""] : [...cell(r.lkh, base.lkh), ...cell(r.ltt, base.ltt)]),
-      ...(isBal ? [diff(r.ltt, r.lkh, 0, 0)[0], ""] : diff(r.ltt, r.lkh, base.ltt, base.lkh)),
-    ];
-  });
   const lbl = period.kind === "thang" ? `Tháng ${last.slice(5)}/${String(y).slice(2)}` : period.label;
-  const wName = 62, wPct = 11.5, wVal = (CW - wName - 6 * wPct) / 6;
-  const colStyles = { 0: { cellWidth: wName, halign: "left" } };
-  for (let i = 1; i <= 12; i++) colStyles[i] = { cellWidth: i % 2 ? wVal : wPct, halign: "right" };
-  doc.autoTable({
-    startY: MARGIN.top + 8, theme: "grid",
-    margin: { left: L, right: MARGIN.right, top: MARGIN.top, bottom: MARGIN.bottom },
-    styles: { font: "EBG", fontSize: 8.6, textColor: INK, lineColor: LINE, lineWidth: 0.12, cellPadding: { top: 0.55, bottom: 0.55, left: 1.4, right: 1.4 }, valign: "middle", overflow: "ellipsize" },
-    headStyles: { font: "EBG", fontStyle: "bold", fillColor: HEAD, textColor: [255, 255, 255], halign: "center", lineColor: [255, 255, 255], lineWidth: 0.2 },
-    head: [
-      [{ content: "Đầu mục", rowSpan: 2, styles: { valign: "middle" } }, { content: lbl, colSpan: 6 }, { content: "Lũy kế từ đầu năm", colSpan: 6 }],
-      ["Kế hoạch", "%", "Thực tế", "%", "Chênh lệch", "%", "Kế hoạch", "%", "Thực tế", "%", "Chênh lệch", "%"],
-    ],
-    body, columnStyles: colStyles,
-    didParseCell: d => {
-      if (d.section !== "body") return;
-      const r = rows[d.row.index];
-      if (r.kind === "head" || r.kind === "total") { d.cell.styles.fontStyle = "bold"; d.cell.styles.fillColor = TOTAL; }
-      if (r.kind === "sub") { d.cell.styles.fontStyle = "bold"; d.cell.styles.fillColor = SUB; if (d.column.index === 0) d.cell.styles.halign = "center"; }
-      if (r.kind === "item" && d.column.index === 0) d.cell.styles.cellPadding = { top: 0.55, bottom: 0.55, left: 4, right: 1.4 };
-      if (r.kind === "bal") d.cell.styles.fontStyle = "bold";
-      const t = String(d.cell.raw ?? "");
-      if (t.startsWith(TRI)) d.cell.styles.textColor = RED;
-      else if ([1, 3, 7, 9].includes(d.column.index) && t.startsWith("-")) d.cell.styles.textColor = RED;
-    },
-  });
-  let yy = doc.lastAutoTable.finalY + 2;
+  const RH = 4.3, wName = 60, wPct = 11, wVal = (CW - GUT * RH - wName - 6 * wPct) / 6;
+  const xs = [L]; for (let i = 0; i < GUT; i++) xs.push(xs[xs.length - 1] + RH); xs.push(xs[GUT] + wName);   // xs[0..GUT] lề+tên, xs[GUT+1] = đầu cột số
+  const vx = [xs[GUT + 1]]; for (let i = 0; i < 12; i++) vx.push(vx[i] + (i % 2 ? wPct : wVal));
+  const LCOL = [168, 151, 122];
+  let y0 = MARGIN.top + 8;
+  const header = () => {
+    doc.setFillColor(...HEAD); doc.rect(L, y0, R - L, RH * 2, "F");
+    doc.setTextColor(255, 255, 255); doc.setFont("EBG", "bold"); doc.setFontSize(8.6);
+    doc.text("Đầu mục", L + 1.5, y0 + RH + 1.3);
+    doc.text(lbl, (vx[0] + vx[6]) / 2, y0 + RH * 0.72, { align: "center" });
+    doc.text("Lũy kế từ đầu năm", (vx[6] + vx[12]) / 2, y0 + RH * 0.72, { align: "center" });
+    ["Kế hoạch", "%", "Thực tế", "%", "Chênh lệch", "%", "Kế hoạch", "%", "Thực tế", "%", "Chênh lệch", "%"].forEach((h, i) => doc.text(h, (vx[i] + vx[i + 1]) / 2, y0 + RH * 1.72, { align: "center" }));
+    doc.setDrawColor(255, 255, 255); doc.setLineWidth(0.2);
+    doc.line(vx[0], y0 + RH, R, y0 + RH);
+    for (let i = 0; i <= 12; i++) doc.line(vx[i], i % 6 === 0 ? y0 : y0 + RH, vx[i], y0 + RH * 2);
+    y0 += RH * 2;
+  };
+  header();
+  doc.setLineWidth(0.15);
+  for (const r of rows) {
+    if (y0 + RH > BOTTOM - 8) { doc.setDrawColor(...LCOL); doc.line(L, y0, R, y0); doc.addPage(); y0 = MARGIN.top; header(); doc.setLineWidth(0.15); }
+    const sp = lineSpec(r);
+    if (r.t !== "item") { doc.setFillColor(...(r.final ? TOTAL : r.t === "total" ? SUB : [255, 255, 255])); doc.rect(xs[r.d], y0, R - xs[r.d], RH, "F"); }
+    // chữ
+    doc.setFont("EBG", r.t === "item" ? "normal" : "bold"); doc.setFontSize(8.6); doc.setTextColor(...INK);
+    if (r.t === "total") doc.text(r.label, xs[GUT + 1] - 1.4, y0 + RH * 0.72, { align: "right" });
+    else doc.text(r.label, xs[r.d] + 1.2, y0 + RH * 0.72, { maxWidth: xs[GUT + 1] - xs[r.d] - 2 });
+    if (r.row) cellsOf(r).forEach((t, i) => {
+      if (!t) return;
+      doc.setTextColor(...(t.startsWith(TRI) || ((i === 0 || i === 2 || i === 6 || i === 8) && t.startsWith("-")) ? RED : INK));
+      doc.text(t, vx[i + 1] - 1.2, y0 + RH * 0.72, { align: "right" });
+    });
+    // kẻ
+    doc.setDrawColor(...LCOL);
+    if (sp.top !== null) {
+      if (sp.double) { doc.line(xs[sp.top], y0 - 0.35, R, y0 - 0.35); doc.line(xs[sp.top], y0 + 0.35, R, y0 + 0.35); }
+      else doc.line(xs[sp.top], y0, R, y0);
+    }
+    if (sp.bottom !== null) doc.line(xs[Math.min(sp.bottom, GUT)], y0 + RH, R, y0 + RH);
+    if (r.t === "head") doc.line(vx[0], y0 + RH, R, y0 + RH);
+    if (r.final) { doc.line(L, y0 + RH - 0.35, R, y0 + RH - 0.35); doc.line(L, y0 + RH + 0.35, R, y0 + RH + 0.35); }
+    sp.left.forEach(kk => doc.line(xs[kk], y0, xs[kk], y0 + RH));
+    doc.line(L, y0, L, y0 + RH);
+    vx.forEach(x => doc.line(x, y0, x, y0 + RH));
+    y0 += RH;
+  }
+  doc.setDrawColor(...LCOL); doc.line(L, y0, R, y0);
+  let yy = y0 + 2;
   doc.setFont("EBG", "normal"); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text(`% tính trên tổng thu của cột tương ứng. ${TRI}: chênh lệch âm (thực tế thấp hơn kế hoạch).`, L, yy + 2.5);
   yy += 6;

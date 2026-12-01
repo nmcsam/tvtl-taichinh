@@ -276,3 +276,28 @@ table.blk td.inp { padding: 0 4px; }
 table.blk td.inp .input { height: calc(var(--rh) - 6px); }
 .row.wrap > #f-type { grid-column: span 2; }
 @media (max-width: 820px) { .row.wrap > #f-type { grid-column: auto; } }
+
+/* ---------- bảng sổ sách nhiều tầng (Thu ① / Chi ② / Ⓐ…) ---------- */
+table.tree { --rh: 1.95em; --bl: #a8977a; border-collapse: collapse; border: 1px solid var(--bl); width: 100%; table-layout: auto; }
+table.tree col.gcol { width: var(--rh); }
+table.tree th, table.tree td { height: var(--rh); padding: 0 10px; border: 0; line-height: 1.2; white-space: nowrap; vertical-align: middle; background: #fff; }
+table.tree th { position: static; background: #f3eadb; border-bottom: 1px solid var(--bl); }
+table.tree th + th, table.tree td.num { border-left: 1px solid var(--bl); }
+table.tree td.gut { width: var(--rh); min-width: var(--rh); max-width: var(--rh); padding: 0; }
+table.tree td.gl { border-left: 1px solid var(--bl); }
+table.tree td.nm { padding-left: 6px; position: relative; }
+/* tiêu đề: kẻ trên từ cạnh tầng; kẻ dưới chừa 1 cột lề (khung con bắt đầu thụt vào) */
+table.tree tr.r-head td { font-weight: 700; background: var(--surface); }
+table.tree tr.r-head td.nm, table.tree tr.r-head td.num { border-top: 1px solid var(--bl); }
+table.tree tr.r-head td.num { border-bottom: 1px solid var(--bl); }
+table.tree tr.r-head td.nm::after { content: ""; position: absolute; left: var(--rh); right: 0; bottom: 0; border-bottom: 1px solid var(--bl); }
+/* dòng tổng: kẻ trên + dưới từ cạnh tầng */
+table.tree tr.r-total td.nm, table.tree tr.r-total td.num { border-top: 1px solid var(--bl); border-bottom: 1px solid var(--bl); font-weight: 700; background: var(--surface); }
+table.tree tr.r-total td.nm { text-align: right; }
+/* kẻ đôi giữa Thu và Chi */
+table.tree tr.dbl td { border-top: 3px double var(--bl) !important; }
+table.tree tr.final td { background: #f3eadb; border-bottom: 3px double var(--bl); }
+table.tree tr[data-cat] { cursor: pointer; } table.tree tr[data-cat]:hover td { background: #fbf6ec; }
+table.tree td.inp { padding: 0 4px; } table.tree td.inp .input { height: calc(var(--rh) - 6px); }
+table.tree .drag { display: inline-block; width: 1.1em; margin-right: 4px; color: #b5a688; cursor: grab; touch-action: none; user-select: none; letter-spacing: -2px; }
+table.tree tr.dragging td { background: var(--accent-soft) !important; }

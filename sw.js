@@ -1,10 +1,10 @@
 // Bộ nhớ đệm để app mở được cả khi mất mạng. Đổi VERSION mỗi lần cập nhật code.
-const VERSION = "tvtl-v1.8.0";
+const VERSION = "tvtl-v1.9.0";
 const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest",
-  "js/app.js", "js/report-xlsx.js", "js/version.js", "vendor/exceljs.min.js", "js/store.js", "js/config.js", "js/categories.js", "js/util.js", "js/analysis.js", "js/importer.js", "js/report.js", "js/sample.js",
+  "js/app.js", "js/tree.js", "js/report-xlsx.js", "js/version.js", "vendor/exceljs.min.js", "js/store.js", "js/config.js", "js/categories.js", "js/util.js", "js/analysis.js", "js/importer.js", "js/report.js", "js/sample.js",
   "vendor/xlsx.full.min.js", "vendor/chart.umd.min.js", "vendor/jspdf.umd.min.js", "vendor/jspdf.plugin.autotable.min.js", "vendor/pdf.min.js", "vendor/pdf.worker.min.js",
   "fonts/EBGaramond-Regular.ttf", "fonts/EBGaramond-SemiBold.ttf", "fonts/EBGaramond-Bold.ttf",
-  "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
+  "icons/book-icon-192.png", "icons/book-icon-512.png", "icons/book-apple-touch-icon.png"];
 self.addEventListener("message", e => { if (e.data === "skipWaiting") self.skipWaiting(); });
 self.addEventListener("install", e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

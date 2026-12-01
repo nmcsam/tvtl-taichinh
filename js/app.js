@@ -3,6 +3,7 @@ import { actual, plan, variance, alerts, periodOf, balanceAfter, yearSeries, bum
 import { readExcel, readPdf, rowsToItems, classify, autoMap, FIELD_LABELS } from "./importer.js";
 import { buildReport } from "./report.js";
 import { exportReportXlsx } from "./report-xlsx.js";
+import { makeRows, htmlTable, enableDrag, lineSpec, GUT } from "./tree.js";
 import { circLetter, circNum, $, $$, esc, norm, money, moneyD, signed, pct, pctStr, todayStr, ymOf, addMonths, monthLabel, monthShort, dmy, monthsBetween, uid, toast, compressImage, download, parseAmount } from "./util.js";
 import { makeSample } from "./sample.js";
 import { APP_VERSION } from "./version.js";
@@ -104,7 +105,7 @@ function shell(title, tools, body, actions = "") {
     return `<a class="nav-item ${act ? "active" : ""}" href="#/${n.id}">${svg(n.icon)}<span>${n.label}</span></a>`;
   }).join("");
   return `<div class="shell">
-    <nav class="side"><div class="brand"><img src="icons/icon-192.png" alt=""><div><b>Tài chính TVTL</b><span>${esc(state.settings.org)}</span></div></div>
+    <nav class="side"><div class="brand"><img src="icons/book-icon-192.png" alt=""><div><b>Tài chính TVTL</b><span>${esc(state.settings.org)}</span></div></div>
       ${navHtml}<div class="spacer"></div><div class="who">${esc(state.me?.name || "")}<br>${esc(ROLES[role()] || "")}<br><button class="ver-link" data-ver>Phiên bản ${APP_VERSION}</button></div></nav>
     <main class="main">
       ${state.mode === "local" ? `<div class="demo-banner">Chế độ dùng thử: dữ liệu chỉ lưu trên trình duyệt của máy này. Cấu hình Firebase để dùng chung nhiều người (xem HUONG-DAN).</div>` : ""}
@@ -264,7 +265,7 @@ PAGES["giao-dich"] = {
           <div><span>Số giao dịch</span><b>${list.length}</b></div>
           <div><span>Tổng thu (đồng)</span><b class="pos">${money(tt)}</b></div>
           <div><span>Tổng chi (đồng)</span><b>${money(tc)}</b></div>
-          <div><span>Chi / Thu</span><b>${tt ? Math.round(tc / tt * 100) + "%" : "—"}</b></div>
+          <div><span>Thu − Chi (đồng)</span><b class="${tt - tc < 0 ? "neg" : "pos"}">${signed(tt - tc)}</b></div>
         </div>${ui.f.status === "cho" ? '<p class="muted small" style="margin:6px 0 0">Đang lọc: chờ duyệt (mọi tháng)</p>' : ""}
         ${bulk}
         <div style="margin-top:12px">${body}</div>
@@ -448,8 +449,8 @@ PAGES["bien-dong"] = {
       const n = v => v < 0 ? `<span class="neg">${signed(v)}</span>` : r.kind === "bal" ? signed(v) : money(v);
       return `${cell(n(r.prev))}${cell(n(r.cur), null, true)}${cell(pctStr(r.dPct), r.flagCur)}${cell(n(r.next))}${cell(n(r.lkPlan))}${cell(n(r.lkAct))}${cell(r.lkPct === null ? "—" : pctStr(r.lkPct), r.flagLk)}`;
     };
-    const table = blockTable(varianceBlocks(V), ["Mục", `${u} trước`, `${u} này`, "±%", `${u} sau (KH)`, "Lũy kế KH", "Lũy kế TT", "±% LK"], vals,
-      r => r.kind === "cat" && ui.pkind === "thang" ? `data-cat="${r.id}" class="click"` : "");
+    const table = htmlTable(varianceTree(V), ["Mục", `${u} trước`, `${u} này`, "±%", `${u} sau (KH)`, "Lũy kế KH", "Lũy kế TT", "±% LK"], vals,
+      { attrs: r => r.t === "item" && ui.pkind === "thang" ? `data-cat="${r.id}"` : "", drag: can.settings(role()) });
     const tools = `<div class="seg" id="pk" style="width:240px">${[["thang", "Tháng"], ["quy", "Quý"], ["nam", "Năm"]].map(([v, l]) => `<button data-v="${v}" class="${ui.pkind === v ? "on" : ""}">${l}</button>`).join("")}</div>${monthPicker()}`;
     return shell("Biến động thu chi", tools, `
       <div class="card"><h2>Cảnh báo bất thường · ${P.label}</h2>${alertsHtml(al)}</div>
@@ -465,42 +466,39 @@ PAGES["bien-dong"] = {
     $$("#pk button", root).forEach(b => b.onclick = () => { ui.pkind = b.dataset.v; render(); });
     $("#bd-out", root).onclick = () => exportScreen(periodOf(ui.pkind, ui.ym));
     const bi = $("#bd-in", root); bi && (bi.onchange = async () => { const f = bi.files[0]; bi.value = ""; if (f) await importCats(f); });
+    enableDrag($("table.tree", root), reorderCats);
     $$("tr[data-cat]", root).forEach(tr => tr.onclick = () => { ui.f = { type: "", cat: tr.dataset.cat, status: "", q: "" }; ui.back = { route: "bien-dong", y: scrollY }; location.hash = "#/giao-dich"; });
   },
 };
 
-// ---------- bảng kiểu sổ sách: khối = dòng tiêu đề + các mục trong khung + dòng Tổng ----------
+// ---------- bảng kiểu sổ sách nhiều tầng ----------
 const CIRC = circLetter;
-const NUM = n => circNum(n);                                // số khoanh tròn trên màn hình
-const NUMC = n => String.fromCharCode(0x2780 + n - 1);       // ➀ ➁ trong Excel
-function varianceBlocks(V) {
-  const out = []; let cur = null, chiRow, balRow;
+function varianceTree(V) {
+  const thuItems = [], groups = []; let g = null, thuTotal, chiTotal, bal;
   for (const r of V.rows) {
-    if (r.kind === "grp" && r.name === "THU") { cur = { kind: "block", head: `${NUM(1)} Thu`, headText: `${NUMC(1)} Thu`, code: "G:THU", items: [] }; out.push(cur); }
-    else if (r.kind === "grp") { out.push({ kind: "sechead", head: `${NUM(2)} Chi`, headText: `${NUMC(2)} Chi`, code: "H:CHI" }); }
-    else if (r.kind === "grp2") { cur = { kind: "block", head: `${circ(r.g)} ${esc(r.gname)}`, headText: `${CIRC(r.g)} ${r.gname}`, code: "G:" + r.g, g: r.g, items: [] }; out.push(cur); }
-    else if (r.kind === "cat") cur.items.push(r);
-    else if (r.kind === "sub") cur.total = { label: `Tổng ${circ(r.g)}`, text: `Tổng ${CIRC(r.g)}`, row: r };
-    else if (r.id === "_thu") cur.total = { label: `Tổng thu ${NUM(1)}`, text: `Tổng thu ${NUMC(1)}`, row: r };
-    else if (r.id === "_chi") chiRow = r;
-    else if (r.kind === "bal") balRow = r;
+    if (r.kind === "grp2") { g = { id: r.g, name: r.gname, items: [] }; groups.push(g); }
+    else if (r.kind === "cat" && r.type === "thu") thuItems.push({ id: r.id, name: r.name, row: r });
+    else if (r.kind === "cat") g.items.push({ id: r.id, name: r.name, row: r });
+    else if (r.kind === "sub") g.total = r;
+    else if (r.id === "_thu") thuTotal = r;
+    else if (r.id === "_chi") chiTotal = r;
+    else if (r.kind === "bal") bal = r;
   }
-  out.push({ kind: "sectotal", label: `Tổng chi ${NUM(2)}`, text: `Tổng chi ${NUMC(2)}`, row: chiRow });
-  out.push({ kind: "sectotal", final: true, label: `Cân đối thu chi (${NUM(1)} − ${NUM(2)})`, text: `Cân đối thu chi (${NUMC(1)} − ${NUMC(2)})`, row: balRow });
-  return out;
+  return makeRows({ thuItems, thuTotal, groups, chiTotal, bal });
 }
-function blockTable(blocks, heads, vals, attrs = () => "") {
-  const n = heads.length - 1;
-  let h = `<table class="t blk"><thead><tr><th colspan="2">${heads[0]}</th>${heads.slice(1).map(x => `<th class="num">${x}</th>`).join("")}</tr></thead><tbody>`;
-  for (const b of blocks) {
-    if (b.kind === "sechead") { h += `<tr class="b-sec"><td colspan="2" class="b-hname">${b.head}</td>${'<td class="bv"></td>'.repeat(n)}</tr>`; continue; }
-    if (b.kind === "sectotal") { h += `<tr class="b-total b-sectotal${b.final ? " b-final" : ""}"><td colspan="2" class="b-tname">${b.label}</td>${vals(b.row, true)}</tr>`; continue; }
-    h += `<tr class="b-head"><td colspan="2" class="b-hname">${b.head}</td>${'<td class="bv"></td>'.repeat(n)}</tr>`;
-    b.items.forEach((r, i) => { h += `<tr class="b-item${i === b.items.length - 1 ? " b-last" : ""}" ${attrs(r)}><td class="gut"></td><td class="b-in">${esc(r.name)}</td>${vals(r, false)}</tr>`; });
-    if (!b.items.length) h += `<tr class="b-item b-last"><td class="gut"></td><td class="b-in muted">(chưa có mục)</td>${'<td class="bv"></td>'.repeat(n)}</tr>`;
-    if (b.total) h += `<tr class="b-total"><td colspan="2" class="b-tname">${b.total.label}</td>${vals(b.total.row, true)}</tr>`;
+// kéo thả: lưu thứ tự mới của các mục trong một nhóm
+async function reorderCats(grp, ids) {
+  const s = state.settings;
+  if (grp === "THU") {
+    const rest = s.incomeCats.filter(c => !ids.includes(c.id));
+    await api.saveSettings({ incomeCats: [...ids.map(id => s.incomeCats.find(c => c.id === id)).filter(Boolean), ...rest] });
+  } else {
+    const order = ids.map(id => s.cats.find(c => c.id === id)).filter(Boolean);
+    let i = 0;
+    const cats = s.cats.map(c => (c.g === grp && ids.includes(c.id) ? order[i++] : c));
+    await api.saveSettings({ cats });
   }
-  return h + "</tbody></table>";
+  toast("Đã đổi thứ tự");
 }
 
 // ================= NGÂN SÁCH =================
@@ -511,16 +509,13 @@ PAGES["ngan-sach"] = {
     const a = actual([ui.ym]), p3 = actual([1, 2, 3].map(k => addMonths(ui.ym, -k)));
     const inp = (key, v, g) => `<td class="num inp"><input class="input right" inputmode="numeric" data-b="${key}" ${g ? `data-g="${g}"` : ""} value="${v ? money(v) : ""}" ${ed ? "" : "disabled"}></td>`;
     const bc = b.cats || {};
-    const blocks = [{ kind: "block", head: `${NUM(1)} Thu`, items: [{ name: "Thu cúng dường", key: "income" }], total: { label: `Tổng thu ${NUM(1)}`, row: { sum: "thu" } } }, { kind: "sechead", head: `${NUM(2)} Chi` }];
-    s.groups.filter(g => g.active !== false).forEach(g => blocks.push({ kind: "block", head: `${circ(g.id)} ${esc(g.name)}`, items: s.cats.filter(c => c.g === g.id && c.active !== false).map(c => ({ name: c.name, key: c.id, g: g.id })), total: { label: `Tổng ${circ(g.id)}`, row: { sum: g.id, g: g.id } } }));
-    blocks.push({ kind: "sectotal", label: `Tổng chi ${NUM(2)}`, row: { sum: "chi" } }, { kind: "sectotal", final: true, label: `Dự kiến cân đối (${NUM(1)} − ${NUM(2)})`, row: { sum: "bal" } });
     const catsOf = g => s.cats.filter(c => (g ? c.g === g : true) && c.active !== false && s.groups.some(x => x.id === c.g && x.active !== false));
     const kh = k => k === "thu" ? Number(b.income) || 0 : k === "chi" ? catsOf().reduce((x, c) => x + (Number(bc[c.id]) || 0), 0) : k === "bal" ? kh("thu") - kh("chi") : catsOf(k).reduce((x, c) => x + (Number(bc[c.id]) || 0), 0);
     const tt = (k, src) => k === "thu" ? src.thu : k === "chi" ? src.chi : k === "bal" ? src.thu - src.chi : catsOf(k).reduce((x, c) => x + (src.cat[c.id] || 0), 0);
     const sv = v => v < 0 ? `<span class="neg">${signed(v)}</span>` : money(v);
     const vals = r => {
       if (r.key) return inp(r.key, r.key === "income" ? b.income : bc[r.key], r.g) + `<td class="num">${money(r.key === "income" ? a.thu : a.cat[r.key] || 0)}</td><td class="num">${money(r.key === "income" ? p3.thu / 3 : (p3.cat[r.key] || 0) / 3)}</td>`;
-      const k = r.sum, bold = !r.name;
+      const k = r.sum, bold = true;
       const w = x => bold ? `<b>${x}</b>` : x;
       return `<td class="num" data-sum="${k}">${w(sv(kh(k)))}</td><td class="num">${w(sv(tt(k, a)))}</td><td class="num">${w(sv(tt(k, { thu: p3.thu / 3, chi: p3.chi / 3, cat: Object.fromEntries(Object.entries(p3.cat).map(([x, y]) => [x, y / 3])) })))}</td>`;
     };
@@ -528,7 +523,10 @@ PAGES["ngan-sach"] = {
       <div class="card">
         <div class="card-head"><h2>${monthLabel(ui.ym)}</h2><span class="muted small">Đơn vị: đồng</span></div>
         ${ed ? `<div class="btns" style="margin-bottom:12px"><button class="btn" id="b-copy">Chép từ tháng trước</button><button class="btn" id="b-avg">Theo thực tế TB 3 tháng</button><button class="btn" id="b-year">Áp dụng đến hết năm</button><button class="btn primary" id="b-save">Lưu ngân sách</button></div>` : ""}
-        <div class="table-wrap">${blockTable(blocks, ["Mục", "Kế hoạch tháng", "Thực tế tháng này", "TB 3 tháng trước"], vals)}</div></div>`);
+        <div class="table-wrap">${htmlTable(makeRows({
+          thuItems: [{ id: "income", name: "Thu cúng dường", row: { key: "income" } }], thuTotal: { sum: "thu" },
+          groups: s.groups.filter(g => g.active !== false).map(g => ({ id: g.id, name: g.name, items: s.cats.filter(c => c.g === g.id && c.active !== false).map(c => ({ id: c.id, name: c.name, row: { key: c.id, g: g.id } })), total: { sum: g.id, g: g.id } })),
+          chiTotal: { sum: "chi" }, bal: { sum: "bal" }, balLabel: "Dự kiến cân đối (① − ②)" }), ["Mục", "Kế hoạch tháng", "Thực tế tháng này", "TB 3 tháng trước"], vals, { drag: can.settings(role()) })}</div></div>`);
   },
   bind(root) {
     const recalc = () => {
@@ -538,10 +536,11 @@ PAGES["ngan-sach"] = {
       const thu = v("income"), chi = $$("[data-g]", root).reduce((x, e) => x + vnd(e.value), 0);
       $$("[data-sum]", root).forEach(td => {
         const k = td.dataset.sum, x = k === "thu" ? thu : k === "chi" ? chi : k === "bal" ? thu - chi : gsum(k);
-        td.innerHTML = td.closest("tr").classList.contains("b-total") ? `<b>${fmt(x)}</b>` : fmt(x);
+        td.innerHTML = `<b>${fmt(x)}</b>`;
       });
     };
     $$("[data-b]", root).forEach(i => i.oninput = () => { const v = vnd(i.value); i.value = v ? money(v) : ""; recalc(); });
+    enableDrag($("table.tree", root), async (grp, ids) => { if (grp !== "THU") await reorderCats(grp, ids); });
     if (!$("#b-save", root)) return;
     const read = () => { const out = { income: 0, cats: {} }; $$("[data-b]", root).forEach(i => { const v = vnd(i.value); if (i.dataset.b === "income") out.income = v; else if (v) out.cats[i.dataset.b] = v; }); return out; };
     const fill = d => { $$("[data-b]", root).forEach(i => { const v = i.dataset.b === "income" ? d.income : (d.cats || {})[i.dataset.b]; i.value = v ? money(Math.round(v / 1000) * 1000) : ""; }); recalc(); };
@@ -720,78 +719,66 @@ function loadExcelJS() {
 async function exportScreen(period) {
   try {
     await loadExcelJS();
-    const V = variance(period), blocks = varianceBlocks(V);
+    const V = variance(period), rows = varianceTree(V);
     const u = { thang: "Tháng", quy: "Quý", nam: "Năm" }[period.kind];
     const wb = new ExcelJS.Workbook(); wb.creator = "Tài chính TVTL";
-    const ws = wb.addWorksheet("Bien dong", { views: [{ state: "frozen", ySplit: 4 }], properties: { defaultRowHeight: 20 },
+    const ws = wb.addWorksheet("Bien dong", { views: [{ state: "frozen", ySplit: 4, showGridLines: false }], properties: { defaultRowHeight: 20 },
       pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.6, right: 0.6, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 }, printTitlesRow: "4:4" } });
-    const FONT = "EB Garamond", LINE = { style: "thin", color: { argb: "FF8C7B5E" } };
+    const FONT = "EB Garamond", LC = { argb: "FF8C7B5E" }, LINE = { style: "thin", color: LC }, DBL = { style: "double", color: LC };
     const heads = ["Mục", `${u} trước`, `${u} này`, "±%", `${u} sau (KH)`, "Lũy kế KH", "Lũy kế TT", "±% LK"];
-    // cột A: lề trong (rộng = chiều cao dòng 20pt ≈ 27px), B: tên mục, C..I: số, J: mã (ẩn)
-    ws.columns = [{ width: 3.1 }, { width: 38 }, { width: 15 }, { width: 15 }, { width: 8 }, { width: 15 }, { width: 16 }, { width: 16 }, { width: 8 }, { width: 14, hidden: true }];
+    // cột A, B: lề (rộng = chiều cao dòng 20pt ≈ 27px); C: tên; D..J: số; K: mã (ẩn)
+    const NC = GUT + 1, V0 = NC + 1, VN = NC + 7, CODE = VN + 1;
+    ws.columns = [{ width: 3.1 }, { width: 3.1 }, { width: 38 }, { width: 15 }, { width: 15 }, { width: 9 }, { width: 16 }, { width: 16 }, { width: 16 }, { width: 9 }, { width: 14, hidden: true }];
     const font = (bold, sz = 11, color) => ({ name: FONT, size: sz, bold: !!bold, ...(color ? { color: { argb: color } } : {}) });
-    ws.mergeCells("A1:I1"); Object.assign(ws.getCell("A1"), { value: `Bảng biến động thu chi · ${period.label} · ${state.settings.org}`, font: font(true, 14) });
-    ws.mergeCells("A2:I2"); Object.assign(ws.getCell("A2"), { value: `Đơn vị: đồng · lũy kế từ đầu năm · ngưỡng cảnh báo ±${state.settings.threshold}% · xuất ngày ${dmy(todayStr())}`, font: font(false, 10, "FF74655A") });
+    ws.mergeCells(1, 1, 1, VN); Object.assign(ws.getCell(1, 1), { value: `Bảng biến động thu chi · ${period.label} · ${state.settings.org}`, font: font(true, 14) });
+    ws.mergeCells(2, 1, 2, VN); Object.assign(ws.getCell(2, 1), { value: `Đơn vị: đồng · lũy kế từ đầu năm · ngưỡng cảnh báo ±${state.settings.threshold}% · xuất ngày ${dmy(todayStr())}`, font: font(false, 10, "FF74655A") });
     ws.getRow(1).height = 24;
-    let rn = 4;
-    const hr = ws.getRow(rn); ws.mergeCells(`A${rn}:B${rn}`);
-    heads.forEach((h, i) => { const c = hr.getCell(i === 0 ? 1 : i + 2); c.value = h; c.font = font(true); c.alignment = { horizontal: i ? "right" : "left", vertical: "middle" }; });
-    hr.getCell(10).value = "Mã"; hr.height = 20;
-    for (let c = 1; c <= 9; c++) hr.getCell(c).border = { top: LINE, bottom: LINE, left: c === 1 || c >= 3 ? LINE : undefined, right: c === 9 ? LINE : undefined };
-    for (let c = 1; c <= 9; c++) hr.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3EADB" } };
+    const hr = ws.getRow(4); ws.mergeCells(4, 1, 4, NC);
+    heads.forEach((h, i) => { const c = hr.getCell(i === 0 ? 1 : NC + i); c.value = h; c.font = font(true); c.alignment = { horizontal: i ? "right" : "left", vertical: "middle" }; });
+    hr.getCell(CODE).value = "Mã";
+    for (let c = 1; c <= VN; c++) { hr.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3EADB" } }; hr.getCell(c).border = { top: LINE, bottom: LINE, left: c === 1 || c >= V0 ? LINE : undefined, right: c === VN ? LINE : undefined }; }
     const pctV = p => p === null || p === undefined || !isFinite(p) ? null : Math.round(p) / 100;
-    const putVals = (row, r, bold) => {
-      const v = [r.prev, r.cur, pctV(r.dPct), r.next, r.lkPlan, r.lkAct, pctV(r.lkPct)];
-      v.forEach((x, i) => {
-        const c = row.getCell(i + 3);
-        c.value = x === null ? (i === 2 ? "mới" : "—") : x;
-        c.numFmt = i === 2 || i === 6 ? "0%" : "#,##0";
-        c.alignment = { horizontal: "right", vertical: "middle" };
-        const fl = i === 2 ? r.flagCur : i === 6 ? r.flagLk : null;
-        c.font = font(bold || i === 1, 11, fl === "neg" ? "FFB23A2E" : fl === "pos" ? "FF23744F" : (typeof x === "number" && x < 0 && i !== 2 && i !== 6 ? "FFB23A2E" : undefined));
-        if (fl) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fl === "neg" ? "FFF8E3DF" : "FFE3F1E9" } };
-      });
-    };
-    const border = (row, spec) => { for (let c = 1; c <= 9; c++) { const b = {}; if (c === 1) b.left = LINE; if (c === 9) b.right = LINE; if (c >= 3) b.left = LINE; (spec[c] || []).forEach(k => b[k] = LINE); row.getCell(c).border = b; } };
-    for (const b of blocks) {
-      if (b.kind === "sechead" || b.kind === "sectotal") {
-        rn++; const row = ws.getRow(rn); ws.mergeCells(`A${rn}:B${rn}`);
-        Object.assign(row.getCell(1), { value: b.headText || b.text, font: font(true), alignment: { horizontal: b.kind === "sectotal" ? "right" : "left", vertical: "middle" } });
-        if (b.kind === "sectotal") putVals(row, b.row, true);
-        row.getCell(10).value = b.kind === "sechead" ? "H:CHI" : "S";
-        const sp = {}; for (let c = 1; c <= 9; c++) sp[c] = ["top", "bottom"];
-        if (b.final) for (let c = 1; c <= 9; c++) row.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3EADB" } };
-        border(row, sp); continue;
+    let rn = 4;
+    for (const [ri, r] of rows.entries()) {
+      rn++; const row = ws.getRow(rn), sp = lineSpec(r), bold = r.t !== "item", nextDbl = rows[ri + 1] && rows[ri + 1].double;
+      // chữ: tiêu đề ở ô bắt đầu tầng (tràn sang phải), mục ở cột tên, tổng căn phải ở cột tên
+      const tc = r.t === "head" ? r.d + 1 : NC;
+      Object.assign(row.getCell(tc), { value: r.label, font: font(bold), alignment: { horizontal: r.t === "total" ? "right" : "left", vertical: "middle" } });
+      row.getCell(CODE).value = r.t === "item" ? (r.grp === "THU" ? "T:" : "C:") + r.id : r.code;
+      if (r.row) {
+        const x = r.row, v = [x.prev, x.cur, pctV(x.dPct), x.next, x.lkPlan, x.lkAct, pctV(x.lkPct)];
+        v.forEach((val, i) => {
+          const c = row.getCell(V0 + i);
+          c.value = val === null ? (i === 2 ? "mới" : "—") : val;
+          c.numFmt = i === 2 || i === 6 ? "0%" : "#,##0";
+          c.alignment = { horizontal: "right", vertical: "middle" };
+          const fl = i === 2 ? x.flagCur : i === 6 ? x.flagLk : null;
+          c.font = font(bold || i === 1, 11, fl === "neg" ? "FFB23A2E" : fl === "pos" ? "FF23744F" : (typeof val === "number" && val < 0 && i !== 2 && i !== 6 ? "FFB23A2E" : undefined));
+          if (fl) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fl === "neg" ? "FFF8E3DF" : "FFE3F1E9" } };
+        });
       }
-      rn++; let row = ws.getRow(rn); ws.mergeCells(`A${rn}:B${rn}`);
-      Object.assign(row.getCell(1), { value: b.headText || b.head, font: font(true), alignment: { vertical: "middle" } });
-      row.getCell(10).value = b.code;
-      const hb = {}; for (let c = 1; c <= 9; c++) hb[c] = c === 1 ? ["top"] : ["top", "bottom"]; border(row, hb);
-      // dòng tiêu đề: viền dưới chỉ từ khung trong (cột B) trở đi → đặt viền trên cho ô B của dòng mục đầu tiên
-      b.items.forEach((r, i) => {
-        rn++; row = ws.getRow(rn);
-        const last = i === b.items.length - 1;
-        Object.assign(row.getCell(2), { value: r.name, font: font(r.kind === "sum"), alignment: { vertical: "middle" } });
-        putVals(row, r, r.kind === "sum");
-        row.getCell(10).value = (b.code === "G:THU" ? "T:" : "C:") + r.id;
-        const sp = { 2: ["left", ...(i === 0 ? ["top"] : []), ...(last ? ["bottom"] : [])] }; for (let c = 3; c <= 9; c++) sp[c] = last ? ["bottom"] : [];
-        border(row, sp);
-      });
-      if (b.total) {
-        rn++; row = ws.getRow(rn); ws.mergeCells(`A${rn}:B${rn}`);
-        Object.assign(row.getCell(1), { value: b.total.text, font: font(true), alignment: { horizontal: "right", vertical: "middle" } });
-        putVals(row, b.total.row, true); row.getCell(10).value = "S";
-        const sp = {}; for (let c = 1; c <= 9; c++) sp[c] = ["bottom"]; border(row, sp);
+      for (let c = 1; c <= VN; c++) {
+        const k = c - 1, b = {};                        // k: cột đơn vị 0..GUT (lề+tên), sau đó là cột số
+        if (c === 1) b.left = LINE;
+        if (c >= V0) b.left = LINE;
+        if (c === VN) b.right = LINE;
+        if (k <= GUT && sp.left.includes(k)) b.left = LINE;
+        const inSpan = from => from !== null && (k >= from || c >= V0);
+        if (inSpan(sp.top)) b.top = sp.double ? DBL : LINE;
+        if (inSpan(sp.bottom)) b.bottom = LINE;
+        if (nextDbl) b.bottom = DBL;
+        if (r.final) { b.bottom = DBL; row.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3EADB" } }; }
+        row.getCell(c).border = b;
       }
+      row.height = 20;
     }
-    for (let r = 4; r <= rn; r++) ws.getRow(r).height = 20;
     const g = wb.addWorksheet("Huong dan");
     g.getColumn(1).width = 110;
     ["Hướng dẫn sửa đầu mục rồi nhập lại vào app (trang Biến động → Nhập Excel):",
-     "- Dòng tiêu đề nhóm có dạng “Ⓐ. Tên nhóm” (hoặc “A. Tên nhóm”). Sửa chữ sau dấu chấm để đổi tên nhóm.",
-     "- Mục nằm ở cột B, dưới dòng tiêu đề nhóm. Sửa tên tại chỗ; chèn thêm dòng để thêm mục mới; xóa dòng để ẩn mục.",
-     "- Thêm nhóm mới: chèn một dòng “Ⓔ. Tên nhóm” (hoặc “E. Tên nhóm”) rồi các dòng mục bên dưới.",
-     "- Cột J (ẩn) giữ mã của từng mục để số liệu cũ gắn đúng mục; không xóa cột này. Các con số trong file chỉ để xem, không được nhập ngược."].forEach((t, i) => { const c = g.getCell(i + 1, 1); c.value = t; c.font = font(i === 0, 11); });
+     "- Dòng tiêu đề nhóm ở cột B, dạng “Ⓐ. Tên nhóm” (hoặc “A. Tên nhóm”). Sửa chữ sau dấu chấm để đổi tên nhóm.",
+     "- Mục nằm ở cột C, dưới dòng tiêu đề nhóm. Sửa tên tại chỗ; chèn thêm dòng để thêm mục; xóa tên để ẩn mục; đổi chỗ dòng để đổi thứ tự.",
+     "- Thêm nhóm mới: chèn một dòng có “Ⓔ. Tên nhóm” ở cột B rồi các dòng mục bên dưới (cột C).",
+     "- Cột K (ẩn) giữ mã của từng mục để số liệu cũ gắn đúng mục; không xóa cột này. Các con số chỉ để xem, không được nhập ngược."].forEach((t, i) => { const c = g.getCell(i + 1, 1); c.value = t; c.font = font(i === 0, 11); });
     const buf = await wb.xlsx.writeBuffer();
     download(`Bien-dong-thu-chi-${period.short.replace("/", "-")}.xlsx`, new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
   } catch (e) { console.error(e); toast("Lỗi xuất Excel: " + e.message, 6000); }
@@ -803,27 +790,29 @@ async function importCats(file) {
     const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
     const sh = wb.Sheets["Bien dong"] || wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(sh, { header: 1, defval: "" });
-    const hi = rows.findIndex(r => norm(r[0]) === "muc" || norm(r[1]) === "muc");
+    const hi = rows.findIndex(r => r.slice(0, 3).some(c => norm(c) === "muc"));
     if (hi < 0) throw new Error("Không thấy bảng đầu mục (dòng tiêu đề “Mục”). Hãy dùng file xuất từ nút Xuất Excel làm mẫu.");
     const codeCol = rows[hi].findIndex(c => norm(c) === "ma");
     const entries = []; let sec = null;
     for (const r of rows.slice(hi + 1)) {
-      const a = String(r[0] ?? "").trim(), bname = String(r[1] ?? "").trim(), code = codeCol >= 0 ? String(r[codeCol] ?? "").trim() : "";
-      if (code === "S" || code === "X" || /^tong\b|^can doi/.test(norm(a || bname))) { if (code === "X") sec = { kind: "X" }; continue; }
-      if (code === "H:CHI" || (a && !bname && norm(a) === "chi")) { sec = null; continue; }
-      if (code.startsWith("G:") || (a && !bname)) {
-        const txt = a || bname;
-        if (code === "G:THU" || norm(txt) === "thu") { sec = { kind: "thu" }; continue; }
-        if (norm(txt).startsWith("tong hop")) { sec = { kind: "X" }; continue; }
-        const m = txt.match(CIRC_RE);
-        let gid = code.startsWith("G:") ? code.slice(2) : m ? (m[1] || m[2]) : null;
-        if (gid && gid.charCodeAt(0) >= 0x24B6) gid = String.fromCharCode(gid.charCodeAt(0) - 0x24B6 + 65);
-        if (!gid) continue;
+      const cells = [0, 1, 2].map(i => String(r[i] ?? "").trim());
+      const first = cells.findIndex(x => x), txt = first >= 0 ? cells[first] : "";
+      const code = codeCol >= 0 ? String(r[codeCol] ?? "").trim() : "";
+      if (!txt) continue;
+      const n0 = norm(txt);
+      if (code === "S" || /^tong\b|^can doi|^du kien/.test(n0)) continue;
+      if (code === "G:THU" || n0 === "thu") { sec = { kind: "thu" }; continue; }
+      if (code === "H:CHI" || n0 === "chi" || code === "X" || n0.startsWith("tong hop")) { sec = code === "X" || n0.startsWith("tong hop") ? { kind: "X" } : null; continue; }
+      const m = txt.match(CIRC_RE);
+      const isHead = code.startsWith("G:") || (!code && m && first <= 1);
+      if (isHead) {
+        let gid = code.startsWith("G:") ? code.slice(2) : (m[1] || m[2]);
+        if (gid.charCodeAt(0) >= 0x24B6) gid = String.fromCharCode(gid.charCodeAt(0) - 0x24B6 + 65);
         sec = { kind: "chi", gid, gname: (m ? m[3] : txt).trim() }; continue;
       }
-      if (!bname || !sec || sec.kind === "X") continue;
+      if (!sec || sec.kind === "X") continue;
       const id = code.startsWith("C:") || code.startsWith("T:") ? code.slice(2) : "";
-      entries.push({ type: sec.kind, gid: sec.gid, gname: sec.gname, id, name: bname });
+      entries.push({ type: sec.kind, gid: sec.gid, gname: sec.gname, id, name: txt });
     }
     if (!entries.some(e => e.type === "chi")) throw new Error("File không có mục chi nào.");
     const s = state.settings;
@@ -861,7 +850,7 @@ async function importCats(file) {
 function renderAuth() {
   let mode = "in";
   const draw = () => {
-    $("#app").innerHTML = `<div class="auth"><div class="card"><div class="logo"><img src="icons/icon-192.png" alt=""><h1>Tài chính TVTL</h1><span class="muted">${esc(state.settings.org)}</span></div>
+    $("#app").innerHTML = `<div class="auth"><div class="card"><div class="logo"><img src="icons/book-icon-192.png" alt=""><h1>Tài chính TVTL</h1><span class="muted">${esc(state.settings.org)}</span></div>
       <div class="stack" style="gap:12px">
         ${mode === "up" ? `<div class="field"><label>Họ tên / Pháp danh</label><input class="input" id="au-name" autocomplete="name"></div>` : ""}
         <div class="field"><label>Email</label><input class="input" id="au-email" type="email" autocomplete="email"></div>
@@ -893,7 +882,7 @@ function viErr(e) {
   return e.message;
 }
 function renderWaiting() {
-  $("#app").innerHTML = `<div class="auth"><div class="card center"><div class="logo"><img src="icons/icon-192.png" alt=""><h1>Chờ cấp quyền</h1></div>
+  $("#app").innerHTML = `<div class="auth"><div class="card center"><div class="logo"><img src="icons/book-icon-192.png" alt=""><h1>Chờ cấp quyền</h1></div>
     <p>Tài khoản <b>${esc(state.me.email)}</b> đã được tạo. Xin báo viện chủ vào Cài đặt → Người dùng để cấp quyền.</p>
     <button class="btn" id="w-out">Đăng xuất</button></div></div>`;
   $("#w-out").onclick = () => api.signOut();
