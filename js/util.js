@@ -121,3 +121,7 @@ export function download(name, blob) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
+
+// Ⓐ Ⓑ Ⓒ … cho mã nhóm chữ cái; ➀ ➁ … cho số
+export const circLetter = id => /^[A-Z]$/.test(id) ? String.fromCharCode(0x24B6 + id.charCodeAt(0) - 65) : `(${id})`;
+export const circNum = n => String.fromCharCode(0x2780 + n - 1);

@@ -1,6 +1,6 @@
 // Tính toán: cân đối, biến động, cảnh báo.
 import { state } from "./store.js";
-import { addMonths, ymOf, pct, monthsBetween } from "./util.js";
+import { addMonths, ymOf, pct, monthsBetween, circLetter } from "./util.js";
 
 export function catsOf(s = state.settings) {
   const known = new Set(s.cats.map(c => c.id));
@@ -100,7 +100,7 @@ export function variance(period) {
     const gOn = g.active !== false;
     const cats = s.cats.filter(c => c.g === g.id && ((gOn && c.active !== false) || cur.cat[c.id] || lkA.cat[c.id] || prev.cat[c.id]));
     if (!cats.length) continue;
-    rows.push({ kind: "grp2", name: `${g.id}. ${g.name}`, g: g.id, gname: g.name });
+    rows.push({ kind: "grp2", name: `${circLetter(g.id)} ${g.name}`, g: g.id, gname: g.name });
     const ids = cats.map(c => c.id);
     cats.forEach(c => rows.push(mk("cat", c.name, sumOf(x => x.cat[c.id] || 0), false, { id: c.id, type: "chi", g: g.id })));
     rows.push(mk("sub", `Cộng nhóm ${g.id}`, sumOf(x => ids.reduce((a, k) => a + (x.cat[k] || 0), 0)), false, { id: "_g" + g.id, g: g.id }));

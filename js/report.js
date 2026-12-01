@@ -1,7 +1,7 @@
 // Báo cáo thu chi thực tế (PDF, A4 ngang) theo mẫu: Kế hoạch / Thực tế / Chênh lệch của kỳ và lũy kế, kèm biểu đồ.
 import { state } from "./store.js";
 import { alerts, actual, plan, balanceAfter, openingOf, catName } from "./analysis.js";
-import { money, dmy, lastDay, addMonths, ymOf, pad, monthsBetween } from "./util.js";
+import { money, dmy, lastDay, addMonths, ymOf, pad, monthsBetween, circLetter } from "./util.js";
 
 export const MARGIN = { top: 15, right: 15, bottom: 15, left: 15 }; // mm, lề đều 4 phía
 const INK = [43, 33, 24], MUTED = [116, 101, 90], LINE = [190, 180, 160], HEAD = [31, 104, 134], SUB = [238, 243, 246], TOTAL = [221, 233, 239], RED = [204, 0, 0];
@@ -44,7 +44,7 @@ export function buildRows(period) {
     if (!items.length && g.active === false) continue;
     items.forEach((r, i) => { r.name = `${i + 1}. ${r.name}`; rows.push(r); });
     const sum = f => items.reduce((a, r) => a + r[f], 0);
-    rows.push(line(`Cộng ${g.id}. ${g.name}`, "sub", sum("kh"), sum("tt"), sum("lkh"), sum("ltt")));
+    rows.push(line(`Tổng ${circLetter(g.id)} ${g.name}`, "sub", sum("kh"), sum("tt"), sum("lkh"), sum("ltt")));
   }
   rows.push(line("Tổng chi", "total", P.chi, A.chi, LP.chi, LA.chi));
   rows.push(line("Cân đối thu chi (dư +, thâm −)", "total", P.thu - P.chi, A.thu - A.chi, LP.thu - LP.chi, LA.thu - LA.chi));

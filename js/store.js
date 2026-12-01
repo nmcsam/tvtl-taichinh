@@ -4,7 +4,7 @@ import { DEFAULT_CATS, GROUPS, INCOME_CATS } from "./categories.js";
 import { uid } from "./util.js";
 
 export const ROLES = {
-  admin: "Viện chủ (toàn quyền)",
+  admin: "Toàn quyền",
   ketoan: "Kế toán (duyệt, ngân sách)",
   thuquy: "Thủ quỹ (nhập liệu)",
   xem: "Chỉ xem",
