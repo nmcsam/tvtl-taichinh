@@ -4,6 +4,7 @@ import { readExcel, readPdf, rowsToItems, classify, autoMap, FIELD_LABELS } from
 import { buildReport } from "./report.js";
 import { $, $$, esc, norm, money, moneyD, signed, pct, pctStr, todayStr, ymOf, addMonths, monthLabel, monthShort, dmy, monthsBetween, uid, toast, compressImage, download, parseAmount } from "./util.js";
 import { makeSample } from "./sample.js";
+import { APP_VERSION } from "./version.js";
 
 // ---------- biểu tượng ----------
 const I = {
@@ -55,7 +56,23 @@ function applyPrefs() {
 // ---------- khởi động ----------
 let deferredInstall = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+let swReg = null;
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { swReg = r; r.update().catch(() => {}); }).catch(() => {});
+  // có bản mới → tự tải lại một lần
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+}
+async function checkUpdate() {
+  try {
+    if (swReg) await swReg.update();
+    const t = await (await fetch("js/version.js?x=" + Date.now(), { cache: "no-store" })).text();
+    const v = (t.match(/APP_VERSION = "([^"]+)"/) || [])[1];
+    if (v && v !== APP_VERSION) { toast(`Đang cập nhật lên phiên bản ${v}…`); setTimeout(() => location.reload(), 800); }
+    else toast(`Đang dùng bản mới nhất (${APP_VERSION})`);
+  } catch (e) { toast("Không kiểm tra được (mất mạng?)"); }
+}
 matchMedia("(max-width: 820px)").addEventListener("change", e => { ui.mobile = e.matches; render(); });
 addEventListener("hashchange", () => render());
 
@@ -84,7 +101,7 @@ function shell(title, tools, body, actions = "") {
   }).join("");
   return `<div class="shell">
     <nav class="side"><div class="brand"><img src="icons/icon-192.png" alt=""><div><b>Tài chính TVTL</b><span>${esc(state.settings.org)}</span></div></div>
-      ${navHtml}<div class="spacer"></div><div class="who">${esc(state.me?.name || "")}<br>${esc(ROLES[role()] || "")}</div></nav>
+      ${navHtml}<div class="spacer"></div><div class="who">${esc(state.me?.name || "")}<br>${esc(ROLES[role()] || "")}<br><button class="ver-link" data-ver>Phiên bản ${APP_VERSION}</button></div></nav>
     <main class="main">
       ${state.mode === "local" ? `<div class="demo-banner">Chế độ dùng thử: dữ liệu chỉ lưu trên trình duyệt của máy này. Cấu hình Firebase để dùng chung nhiều người (xem HUONG-DAN).</div>` : ""}
       <div class="topbar"><h1>${title}</h1>${tools || ""}<span class="tb-spacer"></span>${actions ? `<div class="tb-actions">${actions}</div>` : ""}<div class="aa-wrap"><button class="btn icon aa-btn" id="aa" title="Cỡ chữ trang này" aria-label="Cỡ chữ trang này">Aa</button><div class="aa-pop hidden" id="aa-pop"><span class="small muted">Cỡ chữ trang này</span><div class="aa-row"><button class="btn" data-aa="-1">A−</button><button class="btn" data-aa="0">${Math.round(pageScale() * 100)}%</button><button class="btn" data-aa="1">A+</button></div></div></div></div>
@@ -118,6 +135,7 @@ function render(live = false) {
   $("#app").innerHTML = page.html();
   bindMonthPicker($("#app"));
   bindAa($("#app"));
+  $$("[data-ver]").forEach(b => b.onclick = checkUpdate);
   page.bind && page.bind($("#app"));
   if (live) { scrollTo(0, y); if (keepFocus && $("#" + keepFocus)) { const el = $("#" + keepFocus); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); } }
   else scrollTo(0, 0);
@@ -519,7 +537,7 @@ function exportXlsx(P) {
 // ================= KHÁC (điện thoại) =================
 PAGES["khac"] = {
   html() {
-    return shell("Khác", "", `<div class="menu-list">${["ngan-sach", "cai-dat"].map(id => { const n = NAV.find(x => x.id === id); return `<a class="nav-item" href="#/${id}">${svg(n.icon)}<span>${n.label}</span></a>`; }).join("")}</div>`);
+    return shell("Khác", "", `<div class="menu-list">${["ngan-sach", "cai-dat"].map(id => { const n = NAV.find(x => x.id === id); return `<a class="nav-item" href="#/${id}">${svg(n.icon)}<span>${n.label}</span></a>`; }).join("")}</div><p class="center muted small" style="margin-top:20px"><button class="ver-link" data-ver>Phiên bản ${APP_VERSION} · kiểm tra cập nhật</button></p>`);
   },
 };
 
@@ -559,9 +577,9 @@ PAGES["cai-dat"] = {
         ${state.mode === "local" ? `<button class="btn" id="d-sample">Tạo dữ liệu mẫu</button><button class="btn danger" id="d-wipe">Xóa dữ liệu dùng thử</button>` : ""}
       </div></div>
       <div class="card"><h2>Tài khoản & cài đặt app</h2>
-        <p>${esc(state.me.name || "")} · ${esc(state.me.email || "")} · <span class="badge acc">${esc(ROLES[role()])}</span></p>
+        <p>${esc(state.me.name || "")} · ${esc(state.me.email || "")} · <span class="badge acc">${esc(ROLES[role()])}</span></p><p>Phiên bản app: <b>${APP_VERSION}</b></p>
         <p class="muted small">Cài lên điện thoại: Android (Chrome) bấm ⋮ → "Thêm vào màn hình chính". iPhone (Safari) bấm nút Chia sẻ → "Thêm vào MH chính". Máy tính (Chrome/Edge) bấm biểu tượng cài đặt trên thanh địa chỉ.</p>
-        <div class="row wrap">${deferredInstall ? `<button class="btn primary" id="a-install">Cài app lên máy này</button>` : ""}${state.mode === "cloud" ? `<button class="btn" id="a-out">Đăng xuất</button>` : ""}</div></div>
+        <div class="row wrap"><button class="btn" data-ver>Kiểm tra cập nhật</button>${deferredInstall ? `<button class="btn primary" id="a-install">Cài app lên máy này</button>` : ""}${state.mode === "cloud" ? `<button class="btn" id="a-out">Đăng xuất</button>` : ""}</div></div>
     </div>`);
   },
   bind(root) {
