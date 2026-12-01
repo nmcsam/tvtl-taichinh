@@ -33,6 +33,25 @@ const BOTTOM = ["tong-quan", "giao-dich", "bien-dong", "bao-cao", "khac"];
 const ui = { ym: ymOf(todayStr()), pkind: "thang", f: { type: "", cat: "", status: "", q: "" }, sel: new Set(), imp: null, charts: [], mobile: matchMedia("(max-width: 820px)").matches };
 const role = () => state.me?.role || "xem";
 
+
+// ---------- giao diện: cỡ chữ, màu, nền (lưu trên từng máy) + cỡ chữ riêng từng trang (Aa) ----------
+const PREF_KEY = "tvtl-ui-v1";
+export const UI_SIZES = { nho: ["Nhỏ", 0.9], vua: ["Vừa", 1], lon: ["Lớn", 1.12], ratlon: ["Rất lớn", 1.25] };
+export const UI_ACCENTS = { nghe: ["Nghệ", "#b8651b", "#8f4c12", "#f6e6d3"], go: ["Nâu gỗ", "#7a4e2d", "#5c3a20", "#efe4da"], la: ["Xanh lá", "#2e7d4f", "#215c3a", "#e1f0e7"], bien: ["Xanh biển", "#2f6f8f", "#22536b", "#e0edf3"], tim: ["Tím", "#6a4c93", "#4f386e", "#ece6f4"] };
+export const UI_BGS = { kem: ["Giấy kem", "#f6f1e7", "#fffdf8", "#e4d9c6", "#efe7d8"], trang: ["Trắng", "#f3f3f3", "#ffffff", "#e2e2e2", "#eeeeee"], xam: ["Xám nhạt", "#e8eaed", "#fafbfc", "#d5d9de", "#e7eaee"], xanh: ["Xanh nhạt", "#edf3f0", "#fbfdfc", "#d3e2da", "#e5eee9"] };
+const prefs = (() => { try { return { size: "vua", accent: "nghe", bg: "kem", page: {}, ...JSON.parse(localStorage.getItem(PREF_KEY) || "{}") }; } catch (e) { return { size: "vua", accent: "nghe", bg: "kem", page: {} }; } })();
+function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (e) {} applyPrefs(); }
+function pageScale() { const r = (location.hash.replace(/^#\/?/, "") || "tong-quan").split("?")[0]; return prefs.page[r] || 1; }
+function applyPrefs() {
+  const st = document.documentElement.style;
+  const a = UI_ACCENTS[prefs.accent] || UI_ACCENTS.nghe, b = UI_BGS[prefs.bg] || UI_BGS.kem;
+  st.setProperty("--accent", a[1]); st.setProperty("--accent-ink", a[2]); st.setProperty("--accent-soft", a[3]);
+  st.setProperty("--bg", b[1]); st.setProperty("--surface", b[2]); st.setProperty("--line", b[3]); st.setProperty("--line2", b[4]);
+  const base = (ui.mobile ? 16 : 17) * (UI_SIZES[prefs.size] || UI_SIZES.vua)[1] * pageScale();
+  st.fontSize = base.toFixed(2) + "px";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", a[1]);
+}
+
 // ---------- khởi động ----------
 let deferredInstall = null;
 addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferredInstall = e; });
@@ -45,6 +64,7 @@ window.addEventListener("DOMContentLoaded", start);
 if (document.readyState !== "loading") start();
 async function start() {
   if (started) return; started = true;
+  applyPrefs();
   try {
     await initStore(me => { if (!me) renderAuth(); else if (me.role === "cho") renderWaiting(); else render(); });
   } catch (e) { $("#app").innerHTML = `<div class="boot">Không khởi động được: ${esc(e.message)}</div>`; }
@@ -67,7 +87,7 @@ function shell(title, tools, body, actions = "") {
       ${navHtml}<div class="spacer"></div><div class="who">${esc(state.me?.name || "")}<br>${esc(ROLES[role()] || "")}</div></nav>
     <main class="main">
       ${state.mode === "local" ? `<div class="demo-banner">Chế độ dùng thử: dữ liệu chỉ lưu trên trình duyệt của máy này. Cấu hình Firebase để dùng chung nhiều người (xem HUONG-DAN).</div>` : ""}
-      <div class="topbar"><h1>${title}</h1>${tools || ""}<span class="tb-spacer"></span>${actions ? `<div class="tb-actions">${actions}</div>` : ""}</div>
+      <div class="topbar"><h1>${title}</h1>${tools || ""}<span class="tb-spacer"></span>${actions ? `<div class="tb-actions">${actions}</div>` : ""}<div class="aa-wrap"><button class="btn icon aa-btn" id="aa" title="Cỡ chữ trang này" aria-label="Cỡ chữ trang này">Aa</button><div class="aa-pop hidden" id="aa-pop"><span class="small muted">Cỡ chữ trang này</span><div class="aa-row"><button class="btn" data-aa="-1">A−</button><button class="btn" data-aa="0">${Math.round(pageScale() * 100)}%</button><button class="btn" data-aa="1">A+</button></div></div></div></div>
       ${body}
     </main>
     <nav class="bottom-nav">${bottom}</nav></div>`;
@@ -90,15 +110,30 @@ async function setYm(v) { ui.ym = v; await api.ensureYear(Number(v.slice(0, 4)) 
 function render(live = false) {
   if (!state.me || state.me.role === "cho") return;
   ui.charts.forEach(c => c.destroy()); ui.charts = [];
+  applyPrefs();
   const r = route();
   const page = PAGES[r === "nhap-lieu" ? "giao-dich" : r] || PAGES["tong-quan"];
   const y = live ? scrollY : 0;
   const keepFocus = live && document.activeElement && document.activeElement.id;
   $("#app").innerHTML = page.html();
   bindMonthPicker($("#app"));
+  bindAa($("#app"));
   page.bind && page.bind($("#app"));
   if (live) { scrollTo(0, y); if (keepFocus && $("#" + keepFocus)) { const el = $("#" + keepFocus); el.focus(); if (el.setSelectionRange && el.value) el.setSelectionRange(el.value.length, el.value.length); } }
   else scrollTo(0, 0);
+}
+
+function bindAa(root) {
+  const b = $("#aa", root), pop = $("#aa-pop", root); if (!b) return;
+  b.onclick = e => { e.stopPropagation(); pop.classList.toggle("hidden"); };
+  pop.onclick = e => e.stopPropagation();
+  document.onclick = () => pop.classList.add("hidden");
+  $$("[data-aa]", pop).forEach(x => x.onclick = () => {
+    const d = Number(x.dataset.aa), cur = pageScale();
+    const next = d === 0 ? 1 : Math.min(1.6, Math.max(0.7, Math.round((cur + d * 0.1) * 10) / 10));
+    if (next === 1) delete prefs.page[route()]; else prefs.page[route()] = next;
+    savePrefs(); $("[data-aa=\"0\"]", pop).textContent = Math.round(next * 100) + "%";
+  });
 }
 
 // ================= TỔNG QUAN =================
@@ -189,7 +224,7 @@ PAGES["giao-dich"] = {
     const bulk = can.approve(role()) ? `<div class="preview-tools" id="bulk" ${ui.sel.size ? "" : 'style="display:none"'}><b>${ui.sel.size} đã chọn</b><select class="select" id="bulk-cat" style="width:260px"><option value="">Gán vào mục…</option>${s.groups.map(g => `<optgroup label="${g.id}. ${esc(g.name)}">${s.cats.filter(c => c.g === g.id && c.active !== false).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</optgroup>`).join("")}</select><button class="btn" id="bulk-apply">Gán mục</button><button class="btn" id="bulk-ok">Duyệt</button><button class="btn ghost" id="bulk-clear">Bỏ chọn</button></div>` : "";
     const body = !list.length ? `<div class="empty">Không có giao dịch nào phù hợp.</div>` : ui.mobile ?
       `<div class="tx-list">${list.map(t => `<div class="tx" data-id="${t.id}"><div class="d">${dmy(t.date)} · ${esc(catName(t.cat, t.type))}</div><div class="amt ${t.type === "thu" ? "pos" : t.type === "chi" ? "" : "muted"}">${t.type === "thu" ? "+" : t.type === "chi" ? "−" : ""}${money(t.amount)}</div><div class="desc">${esc(t.desc || "(không có nội dung)")}</div><div class="meta">${t.status === "cho" ? '<span class="badge warn">Chờ duyệt</span>' : ""}${t.hasReceipt ? '<span class="badge">Có chứng từ</span>' : ""}</div></div>`).join("")}</div>` :
-      `<div class="table-wrap"><table class="t"><thead><tr>${can.approve(role()) ? '<th style="width:36px"><input type="checkbox" id="sel-all"></th>' : ""}<th>Ngày</th><th>Nội dung</th><th>Mục</th><th class="num">Thu</th><th class="num">Chi</th><th>Trạng thái</th></tr></thead><tbody>
+      `<div class="table-wrap"><table class="t"><thead><tr>${can.approve(role()) ? '<th style="width:36px"><input type="checkbox" id="sel-all"></th>' : ""}<th>Ngày</th><th>Nội dung</th><th>Mục</th><th class="num">Thu (đ)</th><th class="num">Chi (đ)</th><th>Trạng thái</th></tr></thead><tbody>
         ${list.map(t => `<tr class="click" data-id="${t.id}">${can.approve(role()) ? `<td><input type="checkbox" class="sel" data-sel="${t.id}" ${ui.sel.has(t.id) ? "checked" : ""}></td>` : ""}<td class="nowrap">${dmy(t.date)}</td><td class="desc-cell" title="${esc(t.desc || "")}">${t.hasReceipt ? '<span class="badge">CT</span> ' : ""}${esc(t.desc || "")}</td><td>${esc(catName(t.cat, t.type))}</td><td class="num pos">${t.type === "thu" ? money(t.amount) : ""}</td><td class="num">${t.type === "chi" ? money(t.amount) : t.type === "chuyen" ? `<span class="muted">${money(t.amount)}</span>` : ""}</td><td>${t.status === "cho" ? '<span class="badge warn">Chờ duyệt</span>' : '<span class="badge pos">Đã duyệt</span>'}</td></tr>`).join("")}
       </tbody></table></div>`;
     return shell("Giao dịch", tools, `${ui.imp ? importPreview() : ""}
@@ -200,7 +235,12 @@ PAGES["giao-dich"] = {
           <select class="select" id="f-status"><option value="">Mọi trạng thái</option><option value="cho" ${ui.f.status === "cho" ? "selected" : ""}>Chờ duyệt</option><option value="duyet" ${ui.f.status === "duyet" ? "selected" : ""}>Đã duyệt</option></select>
           <input class="input" id="f-q" placeholder="Tìm nội dung, số tiền…" value="${esc(ui.f.q)}">
         </div>
-        <p class="muted small" style="margin:12px 0 0">${list.length} giao dịch · Thu <b class="pos">${money(tt)}</b> · Chi <b>${money(tc)}</b>${ui.f.status === "cho" ? " · đang lọc: chờ duyệt (mọi tháng)" : ""}</p>
+        <div class="sumrow">
+          <div><span>Số giao dịch</span><b>${list.length}</b></div>
+          <div><span>Tổng thu (đồng)</span><b class="pos">${money(tt)}</b></div>
+          <div><span>Tổng chi (đồng)</span><b>${money(tc)}</b></div>
+          <div><span>Chi / Thu</span><b>${tt ? Math.round(tc / tt * 100) + "%" : "—"}</b></div>
+        </div>${ui.f.status === "cho" ? '<p class="muted small" style="margin:6px 0 0">Đang lọc: chờ duyệt (mọi tháng)</p>' : ""}
         ${bulk}
         <div style="margin-top:12px">${body}</div>
       </div>`, actions);
@@ -255,7 +295,7 @@ function txModal(t, presetType = "chi") {
   const root = $("#modal-root");
   const draw = () => {
     root.innerHTML = `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true">
-      <h2>${isNew ? "Lập phiếu" : t.source === "saoke" ? "Giao dịch từ sao kê" : "Phiếu " + (t.type === "thu" ? "thu" : "chi")}</h2>
+      <div class="modal-head"><h2>${isNew ? "Lập phiếu" : t.source === "saoke" ? "Giao dịch từ sao kê" : "Phiếu " + (t.type === "thu" ? "thu" : "chi")}</h2><button class="btn icon modal-x" id="m-x" aria-label="Đóng">×</button></div>
       <div class="stack" style="gap:12px">
         <div class="seg" id="m-type">${[["chi", "Chi"], ["thu", "Thu"], ["chuyen", "Chuyển quỹ"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${type === v ? "on" : ""}" ${ro ? "disabled" : ""}>${l}</button>`).join("")}</div>
         <div class="row"><div class="field"><label>Ngày</label><input class="input" type="date" id="m-date" value="${t.date}" ${ro ? "disabled" : ""}></div>
@@ -277,7 +317,7 @@ function txModal(t, presetType = "chi") {
       </div></div></div>`;
     $$("#m-type button").forEach(b => b.onclick = () => { snapshot(); type = b.dataset.v; t.cat = type === "thu" ? "cung_duong" : type === "chuyen" ? "chuyen" : (t.cat && state.settings.cats.some(c => c.id === t.cat) ? t.cat : "vat_thuc"); draw(); });
     const amt = $("#m-amt"); amt.oninput = () => { const v = parseAmount(amt.value); amt.value = v ? money(v) : ""; };
-    $("#m-cancel").onclick = close;
+    $("#m-cancel").onclick = close; $("#m-x").onclick = close;
     $(".modal-bg").onclick = e => { if (e.target.classList.contains("modal-bg")) close(); };
     if (t.hasReceipt && !receiptData) api.getReceipt(t.id).then(d => { if (d && $("#m-rc")) $("#m-rc").innerHTML = `<img class="receipt-img" src="${d}" alt="Chứng từ">`; });
     if (receiptData) $("#m-rc").innerHTML = `<img class="receipt-img" src="${receiptData}" alt="Chứng từ">`;
@@ -392,6 +432,7 @@ PAGES["bien-dong"] = {
       <div class="card"><h2>Cảnh báo bất thường · ${P.label}</h2>${alertsHtml(al)}</div>
       <div class="card" style="margin-top:var(--gap)">
         <div class="card-head"><h2>Bảng biến động · ${P.label}</h2><span class="muted small">Đơn vị: đồng · lũy kế từ đầu năm · ngưỡng ±${state.settings.threshold}%</span></div>
+        <div class="row" style="max-width:${can.settings(role()) ? 520 : 260}px;margin-bottom:12px"><button class="btn" id="bd-out">${svg("download")}Xuất đầu mục ra Excel</button>${can.settings(role()) ? `<label class="btn" for="bd-in">${svg("upload")}Nhập đầu mục từ Excel</label><input type="file" id="bd-in" accept=".xlsx,.xls,.csv" hidden>` : ""}</div>
         ${!V.hasPlan ? `<p class="muted small">Chưa có ngân sách kế hoạch nên các cột KH để trống. <a href="#/ngan-sach">Lập ngân sách</a></p>` : ""}
         <div class="table-wrap"><table class="t var-table"><thead><tr><th class="sticky">Mục</th><th class="num">${u} trước</th><th class="num">${u} này</th><th class="num">±%</th><th class="num">${u} sau (KH)</th><th class="num">Lũy kế KH</th><th class="num">Lũy kế TT</th><th class="num">±% LK</th></tr></thead>
         <tbody>${rows}</tbody></table></div>
@@ -400,6 +441,8 @@ PAGES["bien-dong"] = {
   },
   bind(root) {
     $$("#pk button", root).forEach(b => b.onclick = () => { ui.pkind = b.dataset.v; render(); });
+    $("#bd-out", root).onclick = () => exportCats(periodOf(ui.pkind, ui.ym));
+    const bi = $("#bd-in", root); bi && (bi.onchange = async () => { const f = bi.files[0]; bi.value = ""; if (f) await importCats(f); });
     $$("tr[data-cat]", root).forEach(tr => tr.onclick = () => { ui.f = { type: "", cat: tr.dataset.cat, status: "", q: "" }; location.hash = "#/giao-dich"; });
   },
 };
@@ -494,6 +537,13 @@ PAGES["cai-dat"] = {
     const users = state.mode === "cloud" && can.users(role()) ? `<div class="card"><h2>Người dùng & phân quyền</h2><p class="muted small">Người mới đăng ký sẽ ở trạng thái "Chờ cấp quyền" cho đến khi viện chủ chọn quyền.</p>
       <div class="table-wrap"><table class="t"><thead><tr><th>Email</th><th>Tên</th><th>Quyền</th></tr></thead><tbody>${state.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.name || "")}</td><td><select class="select" data-role="${u.uid}" ${u.uid === state.me.uid ? "disabled" : ""}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div></div>` : "";
     return shell("Cài đặt", "", `<div class="stack">
+      <div class="card"><h2>Giao diện</h2><p class="muted small">Áp dụng cho máy đang dùng. Cỡ chữ riêng từng trang chỉnh bằng nút Aa ở góc trên mỗi trang.</p>
+        <div class="row wrap">
+          <div class="field"><label>Cỡ chữ</label><div class="seg" id="ui-size">${Object.entries(UI_SIZES).map(([k2, v]) => `<button data-v="${k2}" class="${prefs.size === k2 ? "on" : ""}">${v[0]}</button>`).join("")}</div></div>
+          <div class="field"><label>Màu chủ đạo</label><div class="swatches" id="ui-accent">${Object.entries(UI_ACCENTS).map(([k2, v]) => `<button data-v="${k2}" class="${prefs.accent === k2 ? "on" : ""}" title="${v[0]}" style="--c:${v[1]}"></button>`).join("")}</div></div>
+          <div class="field"><label>Nền</label><div class="swatches" id="ui-bg">${Object.entries(UI_BGS).map(([k2, v]) => `<button data-v="${k2}" class="${prefs.bg === k2 ? "on" : ""}" title="${v[0]}" style="--c:${v[1]}"></button>`).join("")}</div></div>
+        </div>
+        <div class="row" style="margin-top:12px;max-width:520px"><button class="btn" id="ui-reset">Mặc định</button><button class="btn" id="ui-pages">Bỏ cỡ chữ riêng các trang</button></div></div>
       <div class="card"><h2>Thông tin chung</h2>
         <div class="row wrap"><div class="field"><label>Tên đơn vị (in trên báo cáo)</label><input class="input" id="s-org" value="${esc(s.org)}" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Số dư quỹ đầu năm ${y} (đ)</label><input class="input" id="s-open" inputmode="numeric" value="${s.opening?.[y] !== undefined && s.opening[y] !== "" ? money(s.opening[y]) : ""}" placeholder="${money(openingOf(Number(y)))} (tự tính)" ${ed ? "" : "disabled"}></div>
@@ -501,7 +551,7 @@ PAGES["cai-dat"] = {
           <div class="field"><label>Chênh lệch tối thiểu để cảnh báo (đ)</label><input class="input" id="s-min" inputmode="numeric" value="${money(s.minDiff)}" ${ed ? "" : "disabled"}></div></div>
         ${ed ? `<div class="row" style="margin-top:14px;max-width:240px"><button class="btn primary" id="s-save">Lưu</button></div>` : ""}</div>
       <div class="card"><h2>Danh mục chi</h2><p class="muted small">Sửa tên nhóm (đầu mục chính) và tên mục, chuyển mục sang nhóm khác, ẩn nhóm/mục không dùng (dữ liệu cũ vẫn giữ). Nút bánh răng: từ khóa để app tự gán mục khi đọc sao kê. Sửa xong bấm Lưu danh mục.</p>${cats}
-        ${ed ? `<div class="row" style="margin-top:16px"><button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button><button class="btn primary" id="cat-save">Lưu danh mục</button></div>` : ""}</div>
+        <div class="row wrap" style="margin-top:16px">${ed ? `<button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button>` : ""}<button class="btn" id="cat-xlsx-out">${svg("download")}Xuất Excel</button>${ed ? `<label class="btn" for="cat-xlsx-in">${svg("upload")}Nhập từ Excel</label><input type="file" id="cat-xlsx-in" accept=".xlsx,.xls,.csv" hidden><button class="btn primary" id="cat-save">Lưu danh mục</button>` : ""}</div></div>
       ${users}
       <div class="card"><h2>Dữ liệu</h2><div class="row wrap">
         <button class="btn" id="d-backup">Tải bản sao lưu (.json)</button>
@@ -550,6 +600,9 @@ PAGES["cai-dat"] = {
       let id = "A"; while (used.has(id)) id = String.fromCharCode(id.charCodeAt(0) + 1);
       groups.push({ id, name, active: true }); saveCats(`Đã thêm nhóm ${id}. ${name}`);
     });
+    $("#cat-xlsx-out", root).onclick = () => exportCats();
+    const ci = $("#cat-xlsx-in", root);
+    ci && (ci.onchange = async () => { const f = ci.files[0]; ci.value = ""; if (f) await importCats(f); });
     $("#cat-save", root) && ($("#cat-save", root).onclick = () => {
       if (groups.some(g => !g.name.trim()) || cats.some(c => !c.name.trim())) return toast("Tên nhóm và tên mục không được để trống");
       saveCats("Đã lưu danh mục");
@@ -569,8 +622,88 @@ PAGES["cai-dat"] = {
     $("#d-wipe", root) && ($("#d-wipe", root).onclick = () => { if (confirm("Xóa toàn bộ dữ liệu dùng thử trên máy này?")) api.wipeLocal(); });
     $("#a-install", root) && ($("#a-install", root).onclick = async () => { deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; render(); });
     $("#a-out", root) && ($("#a-out", root).onclick = () => api.signOut());
+    const pick = (id, key) => $$(`#${id} button`, root).forEach(b => b.onclick = () => { prefs[key] = b.dataset.v; savePrefs(); render(true); });
+    pick("ui-size", "size"); pick("ui-accent", "accent"); pick("ui-bg", "bg");
+    $("#ui-reset", root).onclick = () => { Object.assign(prefs, { size: "vua", accent: "nghe", bg: "kem" }); savePrefs(); render(true); };
+    $("#ui-pages", root).onclick = () => { prefs.page = {}; savePrefs(); render(true); toast("Đã đưa cỡ chữ các trang về mặc định"); };
   },
 };
+
+
+// ---------- xuất / nhập danh mục bằng Excel ----------
+const CAT_HEAD = ["Mã nhóm", "Tên nhóm", "STT", "Mã mục", "Tên mục", "Đang dùng", "Từ khóa tự gán"];
+function exportCats(period) {
+  const s = state.settings, rows = [CAT_HEAD];
+  s.incomeCats.forEach((c, i) => rows.push(["THU", "Thu", i + 1, c.id, c.name, c.active === false ? "Không" : "Có", (c.kw || []).join(", ")]));
+  s.groups.forEach(g => s.cats.filter(c => c.g === g.id).forEach((c, i) => rows.push([g.id, g.name, i + 1, c.id, c.name, c.active === false || g.active === false ? "Không" : "Có", (c.kw || []).join(", ")])));
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws["!cols"] = [10, 26, 6, 16, 40, 10, 50].map(w => ({ wch: w }));
+  const guide = XLSX.utils.aoa_to_sheet([
+    ["Hướng dẫn"],
+    ["- Mã nhóm: chữ cái A, B, C… (THU là các khoản thu). Các dòng cùng Mã nhóm thuộc một nhóm; Tên nhóm lấy ở dòng đầu tiên của nhóm."],
+    ["- Mã mục: giữ nguyên để sửa mục cũ (dữ liệu cũ vẫn gắn đúng mục). Để trống nếu là mục mới."],
+    ["- Đang dùng: Có / Không. Mục cũ không có trong file sẽ được chuyển sang Ẩn, không bị xóa."],
+    ["- Thứ tự các dòng trong file là thứ tự hiện trong app và báo cáo."],
+    ["- Từ khóa tự gán: viết không dấu, cách nhau bằng dấu phẩy (dùng khi đọc sao kê)."],
+  ]);
+  guide["!cols"] = [{ wch: 110 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Danh muc"); XLSX.utils.book_append_sheet(wb, guide, "Huong dan");
+  if (period) {
+    const u = { thang: "Tháng", quy: "Quý", nam: "Năm" }[period.kind];
+    const V = variance(period), out = [[`Bảng biến động thu chi · ${period.label} · đơn vị: đồng`], ["Mục", `${u} trước`, `${u} này`, "±%", `${u} sau (KH)`, "Lũy kế KH", "Lũy kế TT", "±% LK"]];
+    V.rows.forEach(r => out.push(r.kind === "grp" || r.kind === "grp2" ? [r.name] : [r.kind === "cat" ? "   " + r.name : r.name, r.prev, r.cur, r.dPct === null ? "mới" : Math.round(r.dPct) / 100, r.next, r.lkPlan, r.lkAct, r.lkPct === null ? "" : Math.round(r.lkPct) / 100]));
+    const ws2 = XLSX.utils.aoa_to_sheet(out); ws2["!cols"] = [40, 14, 14, 8, 14, 16, 16, 8].map(w => ({ wch: w }));
+    for (const k of Object.keys(ws2)) { if (k[0] === "!") continue; const c = XLSX.utils.decode_cell(k); if (c.r >= 2 && c.c >= 1 && typeof ws2[k].v === "number") ws2[k].z = (c.c === 3 || c.c === 7) ? "0%" : "#,##0"; }
+    XLSX.utils.book_append_sheet(wb, ws2, "Bien dong");
+  }
+  XLSX.writeFile(wb, `Danh-muc-thu-chi-TVTL-${todayStr()}.xlsx`);
+}
+async function importCats(file) {
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
+    const hi = rows.findIndex(r => r.some(c => norm(c) === "ma nhom") && r.some(c => norm(c) === "ten muc"));
+    if (hi < 0) throw new Error("Không thấy dòng tiêu đề (Mã nhóm, Tên nhóm, Mã mục, Tên mục…). Hãy dùng file xuất từ nút Xuất Excel làm mẫu.");
+    const H = rows[hi].map(norm), col = n => H.indexOf(n);
+    const cG = col("ma nhom"), cGN = col("ten nhom"), cId = col("ma muc"), cN = col("ten muc"), cA = col("dang dung"), cK = col("tu khoa tu gan");
+    const s = state.settings;
+    const oldCats = new Map(s.cats.map(c => [c.id, c])), oldInc = new Map(s.incomeCats.map(c => [c.id, c]));
+    const groups = [], gSeen = new Map(), cats = [], inc = [], used = new Set();
+    let added = 0, renamed = 0;
+    for (const r of rows.slice(hi + 1)) {
+      const gid = String(r[cG] ?? "").trim().toUpperCase(), name = String(r[cN] ?? "").trim();
+      if (!gid || !name) continue;
+      const active = cA < 0 || !/^(khong|k|no|0|an)$/.test(norm(r[cA]));
+      const kw = cK < 0 ? null : String(r[cK] ?? "").split(",").map(x => norm(x)).filter(Boolean);
+      let id = String(r[cId] ?? "").trim();
+      if (gid === "THU") {
+        const o = oldInc.get(id);
+        if (!o) { id = "t_" + uid(); added++; } else if (o.name !== name) renamed++;
+        if (used.has(id)) continue; used.add(id);
+        inc.push({ ...(o || {}), id, name, active, kw: kw ?? (o?.kw || []) });
+        continue;
+      }
+      if (!gSeen.has(gid)) { const g = { id: gid, name: String(r[cGN] ?? "").trim() || `Nhóm ${gid}`, active: true }; gSeen.set(gid, g); groups.push(g); }
+      const o = oldCats.get(id);
+      if (!o) { id = "c_" + uid(); added++; } else if (o.name !== name || o.g !== gid) renamed++;
+      if (used.has(id)) continue; used.add(id);
+      cats.push({ ...(o || {}), id, g: gid, name, active, kw: kw ?? (o?.kw || []) });
+    }
+    if (!cats.length) throw new Error("File không có mục chi nào.");
+    // mục cũ không có trong file: giữ lại, chuyển sang ẩn (để số liệu cũ vẫn đúng)
+    let hidden = 0;
+    for (const c of s.cats) if (!used.has(c.id)) {
+      if (!gSeen.has(c.g)) { const g0 = s.groups.find(g => g.id === c.g) || { id: c.g, name: `Nhóm ${c.g}` }; const g = { ...g0, active: false }; gSeen.set(c.g, g); groups.push(g); }
+      cats.push({ ...c, active: false }); hidden++;
+    }
+    for (const c of s.incomeCats) if (!used.has(c.id)) inc.push({ ...c, active: c.id === "cung_duong" ? c.active : false });
+    if (!inc.some(c => c.id === "cung_duong")) inc.unshift(s.incomeCats.find(c => c.id === "cung_duong"));
+    const msg = `Nhập danh mục từ "${file.name}":\n- ${groups.filter(g => g.active !== false).length} nhóm, ${cats.length - hidden} mục chi, ${inc.length} mục thu\n- ${added} mục mới, ${renamed} mục đổi tên/nhóm, ${hidden} mục cũ không có trong file sẽ chuyển sang Ẩn\n\nĐồng ý ghi?`;
+    if (!confirm(msg)) return;
+    await api.saveSettings({ groups, cats, incomeCats: inc });
+    toast("Đã nhập danh mục từ Excel", 4000); render(true);
+  } catch (e) { console.error(e); toast("Không nhập được: " + e.message, 6000); }
+}
 
 // ================= ĐĂNG NHẬP =================
 function renderAuth() {

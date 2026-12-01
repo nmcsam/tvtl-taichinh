@@ -9,7 +9,7 @@
   --pos: #23744f; --pos-soft: #e3f1e9; --neg: #b23a2e; --neg-soft: #f8e3df; --warn: #9a6a00; --warn-soft: #fbf0d4;
   --h: 44px;            /* chiều cao chuẩn mọi điều khiển */
   --r: 10px; --gap: 16px;
-  --nav-w: 232px; --bottom-h: 64px;
+  --nav-w: 13.7rem; --bottom-h: 64px;
   font-size: 17px;
 }
 * { box-sizing: border-box; }
@@ -187,11 +187,11 @@ td.hl-pos { background: var(--pos-soft) !important; color: var(--pos); font-weig
 .menu-list .nav-item { background: var(--surface); border: 1px solid var(--line); height: 56px; }
 .cat-row { display: grid; grid-template-columns: 1fr 120px var(--h); gap: 10px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--line2); }
 .empty { padding: 30px 10px; text-align: center; color: var(--muted); }
-.grp-row { display: grid; grid-template-columns: 1fr 170px 120px var(--h); gap: 10px; align-items: center; padding: 10px 0 4px; margin-top: 6px; border-bottom: 1.5px solid var(--line); }
+.grp-row { display: grid; grid-template-columns: 1fr 10rem 8.5rem var(--h); gap: 10px; align-items: center; padding: 10px 0 4px; margin-top: 6px; border-bottom: 1.5px solid var(--line); }
 .grp-row .grp-name { display: flex; align-items: center; gap: 8px; height: var(--h); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r); background: #fcf8f1; font-weight: 600; font-size: 1.05rem; min-width: 0; }
 .grp-row .grp-name input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; font: inherit; outline: none; }
 .grp-row .grp-name:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
-.cat-row { grid-template-columns: 1fr 170px 120px var(--h); }
+.cat-row { grid-template-columns: 1fr 10rem 8.5rem var(--h); }
 @media (max-width: 820px) { .grp-row, .cat-row { grid-template-columns: 1fr 1fr; } .grp-row > :first-child, .cat-row > :first-child { grid-column: 1 / -1; } }
 
 /* dòng gọn: điều khiển trong bảng và hàng danh mục thấp hơn, vẫn bằng nhau trong cùng hàng */
@@ -201,3 +201,34 @@ table.t .input, table.t .select { padding: 0 8px; }
 table.t td.desc-cell { max-width: 0; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.t td { white-space: nowrap; }
 .seg button { white-space: nowrap; padding: 0 6px; }
+
+/* ---------- tổng hợp nhanh ---------- */
+.sumrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+.sumrow > div { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 58px; padding: 0 12px; border-radius: var(--r); background: var(--line2); }
+.sumrow span { font-size: .8rem; color: var(--muted); } .sumrow b { font-size: 1.1rem; font-weight: 600; }
+@media (max-width: 820px) { .sumrow { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- hộp thoại: nút đóng ---------- */
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.modal-head h2 { margin: 0; }
+.modal-x { font-size: 1.5rem; line-height: 1; border-color: transparent; background: none; color: var(--muted); }
+.modal-x:hover { background: var(--line2); color: var(--ink); }
+
+/* ---------- Aa: cỡ chữ từng trang ---------- */
+.aa-wrap { position: relative; }
+.aa-btn { font-weight: 600; }
+.aa-pop { position: absolute; right: 0; top: calc(var(--h) + 6px); z-index: 30; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 10px; width: 250px; display: flex; flex-direction: column; gap: 8px; }
+.aa-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.aa-row .btn { padding: 0; }
+@media (max-width: 820px) { .aa-wrap { position: absolute; right: 14px; top: 14px; } .topbar { position: relative; } .topbar h1 { padding-right: 56px; } }
+
+/* ---------- ô màu ---------- */
+.swatches { display: grid; grid-auto-flow: column; grid-auto-columns: var(--h); gap: 8px; }
+.swatches button { width: var(--h); height: var(--h); border-radius: 50%; border: 1px solid rgba(0,0,0,.15); background: var(--c); cursor: pointer; }
+.swatches button.on { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* ---------- mục nhỏ không viền, chỉ nhóm chính có viền ---------- */
+.cat-row .input, .cat-row .select, .cat-row .btn { border-color: transparent; background: transparent; }
+.cat-row .input:hover, .cat-row .select:hover, .cat-row .btn:hover { border-color: var(--line); }
+.cat-row .input:focus, .cat-row .select:focus { border-color: var(--line); background: #fff; }
+.cat-row { border-bottom: 0; padding: 1px 0; }
