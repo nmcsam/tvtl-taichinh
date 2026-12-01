@@ -1,0 +1,49 @@
+rules_version = '2';
+// Luật bảo mật Firestore cho app Tài chính TVTL.
+// SỬA email viện chủ ở hàm isOwnerEmail() cho khớp với ADMIN_EMAILS trong js/config.js.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isOwnerEmail() { return signedIn() && request.auth.token.email in ['email-vien-chu@example.com']; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function hasUser() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function role() { return hasUser() ? me().role : 'none'; }
+    function isAdmin() { return role() == 'admin'; }
+    function canRead() { return role() in ['admin', 'ketoan', 'thuquy', 'xem']; }
+    function canWrite() { return role() in ['admin', 'ketoan', 'thuquy']; }
+    function canApprove() { return role() in ['admin', 'ketoan']; }
+
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      // tự tạo hồ sơ: người thường ở trạng thái 'cho', email viện chủ được 'admin'
+      allow create: if signedIn() && request.auth.uid == uid
+        && (request.resource.data.role == 'cho' || (request.resource.data.role == 'admin' && isOwnerEmail()));
+      allow update, delete: if isAdmin();
+    }
+
+    match /tx/{id} {
+      allow read: if canRead();
+      // thủ quỹ chỉ tạo giao dịch ở trạng thái chờ duyệt
+      allow create: if canApprove() || (canWrite() && request.resource.data.status == 'cho');
+      // thủ quỹ chỉ sửa giao dịch đang chờ duyệt và không tự duyệt
+      allow update: if canApprove() || (canWrite() && resource.data.status == 'cho' && request.resource.data.status == 'cho');
+      allow delete: if canApprove();
+    }
+
+    match /receipts/{id} {
+      allow read: if canRead();
+      allow create, update: if canWrite();
+      allow delete: if canApprove();
+    }
+
+    match /budgets/{ym} {
+      allow read: if canRead();
+      allow write: if canApprove();
+    }
+
+    match /settings/{doc} {
+      allow read: if canRead();
+      allow write: if canApprove();
+    }
+  }
+}

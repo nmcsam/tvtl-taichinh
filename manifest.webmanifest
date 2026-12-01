@@ -1,0 +1,16 @@
+{
+  "name": "Tài chính Thiền viện Tịnh Lạc",
+  "short_name": "Tài chính TVTL",
+  "description": "Quản lý thu chi, cân đối ngân sách và báo cáo của Thiền viện Tịnh Lạc",
+  "lang": "vi",
+  "start_url": "./#/tong-quan",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f1e7",
+  "theme_color": "#b8651b",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
