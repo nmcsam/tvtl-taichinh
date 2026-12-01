@@ -10,19 +10,11 @@ Khi `FIREBASE_CONFIG` trong `js/config.js` còn để `null`, app chạy ở **c
 
 Để xem app có dữ liệu, vào **Cài đặt → Tạo dữ liệu mẫu**. Thư mục `mau-thu/` có 3 file sao kê mẫu (Excel, PDF có tiêu đề cột, PDF không có tiêu đề) để thử chức năng nhập.
 
-## 2. Bật đồng bộ nhiều người (Firebase, miễn phí)
+## 2. Firebase (đã cấu hình sẵn)
 
-1. Vào https://console.firebase.google.com → **Add project**, đặt tên ví dụ `tvtl-taichinh`. Không cần bật Google Analytics.
-2. Bật đăng nhập: **Build → Authentication → Get started → Email/Password → Enable**.
-3. Tạo cơ sở dữ liệu: **Build → Firestore Database → Create database**.
-   - Vị trí: chọn `asia-southeast1` (Singapore).
-   - Chế độ: **production mode**.
-4. Dán luật bảo mật: mở tab **Rules** của Firestore và dán toàn bộ nội dung file `firestore.rules`. Trước khi bấm **Publish**, sửa `email-vien-chu@example.com` thành email thật của viện chủ.
-5. Lấy cấu hình web: vào **Project settings** (bánh răng) → **Your apps** → biểu tượng `</>`, đặt tên app rồi bấm **Register**. Firebase hiện ra đoạn `firebaseConfig`.
-6. Mở `js/config.js` và thay hai chỗ:
-   - Thay `export const FIREBASE_CONFIG = null;` bằng `export const FIREBASE_CONFIG = { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." };` (chép từ bước 5).
-   - Sửa `ADMIN_EMAILS` thành email viện chủ, giống email đã ghi trong rules.
-7. Khai báo tên miền: sau khi đưa app lên web (mục 3), vào **Authentication → Settings → Authorized domains** và thêm tên miền đó, ví dụ `ten-ban.github.io`.
+- Dự án Firebase: `tvtl-taichinh`, đăng nhập bằng Email/Password, Firestore đặt ở Singapore (asia-southeast1). Tên miền `nmcsam.github.io` đã được cho phép.
+- Cấu hình nằm trong `js/config.js`.
+- Email được toàn quyền nằm trong luật bảo mật (Firebase → Firestore → Rules, hàm `isOwnerEmail`). Muốn thêm email thì sửa danh sách ở đó rồi bấm **Publish**. File `firestore.rules` là bản sao để tham khảo.
 
 ### Thứ tự đăng ký tài khoản
 

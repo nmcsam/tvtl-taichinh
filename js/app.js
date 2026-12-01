@@ -436,7 +436,7 @@ PAGES["ngan-sach"] = {
           <tr class="grp"><td class="sticky">THU</td><td></td><td></td><td></td></tr>
           <tr><td class="sticky indent">Thu cúng dường dự kiến</td>${inputCell("income", b.income)}<td class="num">${money(a.thu)}</td><td class="num">${money(p3.thu / 3)}</td></tr>
           <tr class="grp"><td class="sticky">CHI</td><td></td><td></td><td></td></tr>
-          ${s.groups.map(g => `<tr class="grp"><td class="sticky">${g.id}. ${esc(g.name)}</td><td></td><td></td><td></td></tr>` + s.cats.filter(c => c.g === g.id && c.active !== false).map(c => `<tr><td class="sticky indent">${esc(c.name)}</td>${inputCell(c.id, (b.cats || {})[c.id])}<td class="num">${money(a.cat[c.id] || 0)}</td><td class="num">${money((p3.cat[c.id] || 0) / 3)}</td></tr>`).join("")).join("")}
+          ${s.groups.filter(g => g.active !== false).map(g => `<tr class="grp"><td class="sticky">${g.id}. ${esc(g.name)}</td><td></td><td></td><td></td></tr>` + s.cats.filter(c => c.g === g.id && c.active !== false).map(c => `<tr><td class="sticky indent">${esc(c.name)}</td>${inputCell(c.id, (b.cats || {})[c.id])}<td class="num">${money(a.cat[c.id] || 0)}</td><td class="num">${money((p3.cat[c.id] || 0) / 3)}</td></tr>`).join("")).join("")}
         </tbody></table></div></div>`);
   },
   bind(root) {
@@ -500,7 +500,13 @@ PAGES["khac"] = {
 PAGES["cai-dat"] = {
   html() {
     const s = state.settings, ed = can.settings(role()), y = ui.ym.slice(0, 4);
-    const cats = s.groups.map(g => `<h3 style="margin:14px 0 4px">${g.id}. ${esc(g.name)}</h3>` + s.cats.filter(c => c.g === g.id).map(c => `<div class="cat-row"><input class="input" data-cn="${c.id}" value="${esc(c.name)}" ${ed ? "" : "disabled"}><select class="select" data-ca="${c.id}" ${ed ? "" : "disabled"}><option value="1">Đang dùng</option><option value="0" ${c.active === false ? "selected" : ""}>Ẩn</option></select><button class="btn icon" data-kw="${c.id}" title="Từ khóa tự gán" ${ed ? "" : "disabled"}>${svg("gear")}</button></div>`).join("")).join("");
+    const dis = ed ? "" : "disabled";
+    const gOpts = sel => s.groups.map(g => `<option value="${g.id}" ${g.id === sel ? "selected" : ""}>Nhóm ${g.id}</option>`).join("");
+    const cats = s.groups.map(g => {
+      const n = s.cats.filter(c => c.g === g.id).length;
+      return `<div class="grp-row"><label class="grp-name"><b>${g.id}.</b><input data-gn="${g.id}" value="${esc(g.name)}" aria-label="Tên nhóm ${g.id}" ${dis}></label><button class="btn" data-gadd="${g.id}" ${dis}>${svg("plus")}Thêm mục</button><select class="select" data-ga="${g.id}" ${dis}><option value="1">Đang dùng</option><option value="0" ${g.active === false ? "selected" : ""}>Ẩn nhóm</option></select><button class="btn icon danger" data-gdel="${g.id}" title="${n ? "Chỉ xóa được nhóm không còn mục" : "Xóa nhóm"}" ${ed && !n ? "" : "disabled"}>×</button></div>` +
+        s.cats.filter(c => c.g === g.id).map(c => `<div class="cat-row"><input class="input" data-cn="${c.id}" value="${esc(c.name)}" ${dis}><select class="select" data-cg="${c.id}" title="Chuyển sang nhóm khác" ${dis}>${gOpts(g.id)}</select><select class="select" data-ca="${c.id}" ${dis}><option value="1">Đang dùng</option><option value="0" ${c.active === false ? "selected" : ""}>Ẩn</option></select><button class="btn icon" data-kw="${c.id}" title="Từ khóa tự gán" ${dis}>${svg("gear")}</button></div>`).join("");
+    }).join("");
     const users = state.mode === "cloud" && can.users(role()) ? `<div class="card"><h2>Người dùng & phân quyền</h2><p class="muted small">Người mới đăng ký sẽ ở trạng thái "Chờ cấp quyền" cho đến khi viện chủ chọn quyền.</p>
       <div class="table-wrap"><table class="t"><thead><tr><th>Email</th><th>Tên</th><th>Quyền</th></tr></thead><tbody>${state.users.map(u => `<tr><td>${esc(u.email)}</td><td>${esc(u.name || "")}</td><td><select class="select" data-role="${u.uid}" ${u.uid === state.me.uid ? "disabled" : ""}>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${u.role === k ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div></div>` : "";
     return shell("Cài đặt", "", `<div class="stack">
@@ -510,8 +516,8 @@ PAGES["cai-dat"] = {
           <div class="field"><label>Ngưỡng cảnh báo (%)</label><input class="input" id="s-th" inputmode="numeric" value="${s.threshold}" ${ed ? "" : "disabled"}></div>
           <div class="field"><label>Chênh lệch tối thiểu để cảnh báo (đ)</label><input class="input" id="s-min" inputmode="numeric" value="${money(s.minDiff)}" ${ed ? "" : "disabled"}></div></div>
         ${ed ? `<div class="row" style="margin-top:14px;max-width:240px"><button class="btn primary" id="s-save">Lưu</button></div>` : ""}</div>
-      <div class="card"><h2>Danh mục chi</h2><p class="muted small">Đổi tên, ẩn mục không dùng (dữ liệu cũ vẫn giữ). Nút bánh răng: sửa từ khóa để app tự gán mục khi đọc sao kê.</p>${cats}
-        ${ed ? `<div class="row wrap" style="margin-top:16px"><select class="select" id="nc-g">${s.groups.map(g => `<option value="${g.id}">${g.id}. ${esc(g.name)}</option>`).join("")}</select><input class="input" id="nc-name" placeholder="Tên mục mới"><button class="btn" id="nc-add">Thêm mục</button><button class="btn primary" id="cat-save">Lưu danh mục</button></div>` : ""}</div>
+      <div class="card"><h2>Danh mục chi</h2><p class="muted small">Sửa tên nhóm (đầu mục chính) và tên mục, chuyển mục sang nhóm khác, ẩn nhóm/mục không dùng (dữ liệu cũ vẫn giữ). Nút bánh răng: từ khóa để app tự gán mục khi đọc sao kê. Sửa xong bấm Lưu danh mục.</p>${cats}
+        ${ed ? `<div class="row" style="margin-top:16px"><button class="btn" id="g-add">${svg("plus")}Thêm nhóm</button><button class="btn primary" id="cat-save">Lưu danh mục</button></div>` : ""}</div>
       ${users}
       <div class="card"><h2>Dữ liệu</h2><div class="row wrap">
         <button class="btn" id="d-backup">Tải bản sao lưu (.json)</button>
@@ -532,20 +538,38 @@ PAGES["cai-dat"] = {
       await api.saveSettings({ org: $("#s-org", root).value.trim() || s.org, threshold: Math.max(1, parseInt($("#s-th", root).value) || 30), minDiff: parseAmount($("#s-min", root).value), opening });
       toast("Đã lưu cài đặt");
     });
-    const cats = s.cats.map(c => ({ ...c }));
+    const cats = s.cats.map(c => ({ ...c })), groups = s.groups.map(g => ({ ...g }));
+    const saveCats = async msg => { await api.saveSettings({ cats, groups }); toast(msg); render(true); };
+    $$("[data-gn]", root).forEach(i => i.oninput = () => { groups.find(g => g.id === i.dataset.gn).name = i.value; });
+    $$("[data-ga]", root).forEach(i => i.onchange = () => { groups.find(g => g.id === i.dataset.ga).active = i.value === "1"; });
     $$("[data-cn]", root).forEach(i => i.oninput = () => { cats.find(c => c.id === i.dataset.cn).name = i.value; });
     $$("[data-ca]", root).forEach(i => i.onchange = () => { cats.find(c => c.id === i.dataset.ca).active = i.value === "1"; });
+    $$("[data-cg]", root).forEach(i => i.onchange = () => { const c = cats.find(x => x.id === i.dataset.cg); c.g = i.value; saveCats(`Đã chuyển "${c.name}" sang nhóm ${i.value}`); });
     $$("[data-kw]", root).forEach(b => b.onclick = () => {
       const c = cats.find(x => x.id === b.dataset.kw);
       const v = prompt(`Từ khóa tự gán cho "${c.name}" (không dấu, cách nhau bằng dấu phẩy):`, (c.kw || []).join(", "));
       if (v !== null) { c.kw = v.split(",").map(x => norm(x)).filter(Boolean); toast("Bấm Lưu danh mục để ghi"); }
     });
-    $("#nc-add", root) && ($("#nc-add", root).onclick = async () => {
-      const name = $("#nc-name", root).value.trim(); if (!name) return toast("Nhập tên mục");
-      cats.push({ id: "c_" + uid(), g: $("#nc-g", root).value, name, kw: [], active: true });
-      await api.saveSettings({ cats }); toast("Đã thêm mục"); render();
+    $$("[data-gadd]", root).forEach(b => b.onclick = () => {
+      const name = (prompt(`Tên mục mới trong nhóm ${b.dataset.gadd}:`) || "").trim(); if (!name) return;
+      cats.push({ id: "c_" + uid(), g: b.dataset.gadd, name, kw: [], active: true }); saveCats("Đã thêm mục " + name);
     });
-    $("#cat-save", root) && ($("#cat-save", root).onclick = async () => { await api.saveSettings({ cats }); toast("Đã lưu danh mục"); });
+    $$("[data-gdel]", root).forEach(b => b.onclick = () => {
+      const g = groups.find(x => x.id === b.dataset.gdel);
+      if (cats.some(c => c.g === g.id)) return toast("Nhóm còn mục, hãy chuyển mục sang nhóm khác trước");
+      if (!confirm(`Xóa nhóm ${g.id}. ${g.name}?`)) return;
+      groups.splice(groups.indexOf(g), 1); saveCats("Đã xóa nhóm");
+    });
+    $("#g-add", root) && ($("#g-add", root).onclick = () => {
+      const name = (prompt("Tên nhóm (đầu mục chính) mới:") || "").trim(); if (!name) return;
+      const used = new Set(groups.map(g => g.id));
+      let id = "A"; while (used.has(id)) id = String.fromCharCode(id.charCodeAt(0) + 1);
+      groups.push({ id, name, active: true }); saveCats(`Đã thêm nhóm ${id}. ${name}`);
+    });
+    $("#cat-save", root) && ($("#cat-save", root).onclick = () => {
+      if (groups.some(g => !g.name.trim()) || cats.some(c => !c.name.trim())) return toast("Tên nhóm và tên mục không được để trống");
+      saveCats("Đã lưu danh mục");
+    });
     $$("[data-role]", root).forEach(sel => sel.onchange = async () => { await api.setRole(sel.dataset.role, sel.value); toast("Đã cập nhật quyền"); });
     $("#d-backup", root).onclick = () => {
       const data = { app: "tvtl-taichinh", at: new Date().toISOString(), tx: [...state.tx.values()], budgets: state.budgets, settings: state.settings };

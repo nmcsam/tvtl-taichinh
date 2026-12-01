@@ -97,7 +97,8 @@ export function variance(period) {
   // Chi theo nhóm
   rows.push({ kind: "grp", name: "CHI" });
   for (const g of s.groups) {
-    const cats = s.cats.filter(c => c.g === g.id && (c.active !== false || cur.cat[c.id] || lkA.cat[c.id] || prev.cat[c.id]));
+    const gOn = g.active !== false;
+    const cats = s.cats.filter(c => c.g === g.id && ((gOn && c.active !== false) || cur.cat[c.id] || lkA.cat[c.id] || prev.cat[c.id]));
     if (!cats.length) continue;
     rows.push({ kind: "grp2", name: `${g.id}. ${g.name}` });
     const ids = cats.map(c => c.id);

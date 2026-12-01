@@ -1,5 +1,5 @@
 // Lớp dữ liệu: Firebase (đồng bộ nhiều người) hoặc chế độ dùng thử (lưu trên máy).
-import { FIREBASE_CONFIG, ADMIN_EMAILS, ORG_DEFAULT, FIREBASE_VERSION } from "./config.js";
+import { FIREBASE_CONFIG, ORG_DEFAULT, FIREBASE_VERSION } from "./config.js";
 import { DEFAULT_CATS, GROUPS, INCOME_CATS } from "./categories.js";
 import { uid } from "./util.js";
 
@@ -147,8 +147,10 @@ async function cloudImpl(onAuth) {
     const ref = F.doc(db, "users", user.uid);
     let snap = await F.getDoc(ref);
     if (!snap.exists()) {
-      const role = ADMIN_EMAILS.map(e => e.toLowerCase()).includes((user.email || "").toLowerCase()) ? "admin" : "cho";
-      await F.setDoc(ref, { email: user.email, name: user.displayName || user.email, role, createdAt: Date.now() });
+      // Thử tạo hồ sơ quyền viện chủ; luật bảo mật chỉ cho phép với email viện chủ, còn lại là "chờ cấp quyền".
+      const base = { email: user.email, name: user.displayName || user.email, createdAt: Date.now() };
+      try { await F.setDoc(ref, { ...base, role: "admin" }); }
+      catch (e) { await F.setDoc(ref, { ...base, role: "cho" }); }
       snap = await F.getDoc(ref);
     }
     state.me = { uid: user.uid, email: user.email, ...snap.data() };
